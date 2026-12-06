@@ -3,6 +3,9 @@
   "framework": null,
   "outputDirectory": "public",
   "rewrites": [
-    { "source": "/health", "destination": "/health.json" }
+    {"source": "/health", "destination": "/health.json"},
+    {"source": "/v1/agent/device", "destination": "/api/agent-relay?operation=device"},
+    {"source": "/v1/agent/deployments", "destination": "/api/agent-relay?operation=deploy"},
+    {"source": "/v1/agent/deployments/:id", "destination": "/api/agent-relay?operation=status&id=:id"}
   ]
 }

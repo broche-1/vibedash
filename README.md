@@ -51,6 +51,8 @@ For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` an
 
 The Vercel deployment exposes a public `GET /health` probe for checking whether a cloud agent can reach the site. The bench registry serves the device and deployment API.
 
+For cloud agent tests, set `VIBEDASH_AGENT_UPSTREAM` in the Vercel project to the HTTPS origin of an agent-only registry gateway. Redeploy after setting it. Vercel forwards the agent bearer token on the three agent routes. Keep the tablet and portal routes private. Without this setting, the relay returns HTTP 503.
+
 Grant the agent a token for the tablet it can deploy to. The command prints the token once. Pass it to the agent through a secret configuration value.
 
 ```sh

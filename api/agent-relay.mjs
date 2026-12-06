@@ -1,0 +1,57 @@
+const JSON_LIMIT = 8192;
+
+function json(body, status) {
+    return Response.json(body, {status, headers: {"Cache-Control": "no-store"}});
+}
+
+function registryPath(search, method) {
+    const operation = search.get("operation");
+    if (operation === "device" && method === "GET") return "/v1/agent/device";
+    if (operation === "deploy" && method === "POST") return "/v1/agent/deployments";
+    const id = search.get("id");
+    if (operation === "status" && method === "GET" && /^[a-f0-9]{32}$/.test(id ?? "")) {
+        return `/v1/agent/deployments/${id}`;
+    }
+    return null;
+}
+
+export default {
+    async fetch(request) {
+        const path = registryPath(new URL(request.url).searchParams, request.method);
+        if (!path) return json({error: "Unknown agent route."}, 404);
+
+        const upstream = URL.parse(process.env.VIBEDASH_AGENT_UPSTREAM ?? "");
+        if (!upstream || upstream.protocol !== "https:" || upstream.port || upstream.username ||
+            upstream.password || upstream.pathname !== "/" || upstream.search || upstream.hash) {
+            return json({error: "Agent relay is offline."}, 503);
+        }
+
+        const authorization = request.headers.get("authorization");
+        if (!/^Bearer [A-Za-z0-9_-]{43}$/i.test(authorization ?? "")) {
+            return json({error: "A VibeDash agent credential is required."}, 401);
+        }
+
+        const headers = {Authorization: authorization, Accept: "application/json"};
+        let body;
+        if (request.method === "POST") {
+            const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+            if (contentType !== "application/json") return json({error: "Use application/json."}, 415);
+            body = await request.arrayBuffer();
+            if (body.byteLength > JSON_LIMIT) return json({error: "Request body is too large."}, 413);
+            headers["Content-Type"] = "application/json";
+        }
+
+        try {
+            const response = await fetch(new URL(path, upstream), {
+                method: request.method, headers, body,
+                redirect: "error", signal: AbortSignal.timeout(5000),
+            });
+            if (!response.headers.get("content-type")?.startsWith("application/json")) {
+                return json({error: "The registry did not return an API response."}, 502);
+            }
+            return json(await response.json(), response.status);
+        } catch {
+            return json({error: "The registry could not be reached."}, 502);
+        }
+    },
+};
