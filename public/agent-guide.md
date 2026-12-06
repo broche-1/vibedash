@@ -49,3 +49,5 @@ Ask the operator for the registry’s HTTPS origin and a device-scoped agent tok
 3. Poll `GET /v1/agent/deployments/{id}` with the same credential. Treat `pending` as queued. Report success only once the device returns `active` and `current: true`. If it reports `failed` or `superseded`, tell the household what happened.
 
 An `active` response confirms WebView rendered the page. Verify the household task separately, including any saves or shared updates. See the [VibeDash API setup and request examples](https://github.com/broche-1/vibedash#deploy-from-an-agent).
+
+If an update fails, use `GET /v1/agent/deployments` to find an earlier release the tablet confirmed. With the household’s approval, send `POST /v1/agent/rollback` with a new `id`, that release’s `target_id`, and the reviewed `current_id`. Poll the new rollback deployment until the tablet confirms it. See the [rollback requirements](https://github.com/broche-1/vibedash#review-and-restore-releases).

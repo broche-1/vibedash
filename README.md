@@ -53,7 +53,7 @@ For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` an
 
 The Vercel deployment exposes a public `GET /health` probe for checking whether a cloud agent can reach the site. The bench registry serves the device and deployment API.
 
-For cloud agent tests, set `VIBEDASH_AGENT_UPSTREAM` in the Vercel project to the HTTPS origin of an agent-only registry gateway. Redeploy after setting it. Vercel forwards the agent bearer token on the three agent routes. Keep the tablet and portal routes private. Without this setting, the relay returns HTTP 503.
+For cloud agent tests, set `VIBEDASH_AGENT_UPSTREAM` in the Vercel project to the HTTPS origin of an agent-only registry gateway. Redeploy after setting it. Vercel forwards the bearer token on agent API requests. Keep the tablet and portal routes private. Without this setting, the relay returns HTTP 503.
 
 Grant the agent a token for the tablet it can deploy to. The command prints the token once. Pass it to the agent through a secret configuration value.
 
@@ -78,6 +78,16 @@ curl -fsS "$REGISTRY/v1/agent/deployments/$deployment_id" \
 A new assignment starts as `pending`. The tablet reports `active` after WebView commits the page and confirms its visual state. A main-page load error, render process exit, or load timeout reports `failed`. This verifies rendering without checking application-specific data or login. The response’s `current` field identifies the current assignment. A pending deployment replaced before it reports is marked `superseded`. A tablet that is offline may stay pending until it reconnects.
 
 Run `python3 control_plane/registry.py revoke-agents kitchen` to revoke all agent tokens for that device.
+
+## Review and restore releases
+
+The portal shows the current deployment status and offers **Restore previous page** when the tablet confirmed an earlier release. The agent API exposes the same workflow.
+
+- `GET /v1/agent/deployments` returns the 25 most recent deployments for the authorized device, newest first.
+- `POST /v1/agent/rollback` accepts `id` for the new deployment, `target_id` for an earlier release with status `active`, and `current_id` for the assignment the operator reviewed. Use the same 32-character lowercase hexadecimal format for all three. If the current assignment changes before the first rollback request, review it again before retrying.
+- Poll the new deployment ID until the device confirms `active` and `current: true`. The new entry identifies the original release with `rollback_of`. Retry a timed-out request with the same IDs.
+
+Rollback queues the previous HTTPS URL. The hosting provider must still serve that version at the same URL. A failed deployment stays in history.
 
 ## Physical tablet checks
 

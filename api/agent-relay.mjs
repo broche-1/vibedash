@@ -7,7 +7,8 @@ function json(body, status) {
 function registryPath(search, method) {
     const operation = search.get("operation");
     if (operation === "device" && method === "GET") return "/v1/agent/device";
-    if (operation === "deploy" && method === "POST") return "/v1/agent/deployments";
+    if (operation === "deploy" && (method === "GET" || method === "POST")) return "/v1/agent/deployments";
+    if (operation === "rollback" && method === "POST") return "/v1/agent/rollback";
     const id = search.get("id");
     if (operation === "status" && method === "GET" && /^[a-f0-9]{32}$/.test(id ?? "")) {
         return `/v1/agent/deployments/${id}`;

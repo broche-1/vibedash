@@ -20,6 +20,8 @@ from urllib.parse import parse_qs, urlsplit
 
 PAIRING_TTL_SECONDS = 600
 MAX_PENDING_PAIRINGS = 100
+HISTORY_LIMIT = 25
+DEPLOYMENT_ID = re.compile(r"[a-f0-9]{32}")
 
 
 def connect(path):
@@ -52,6 +54,14 @@ def connect(path):
             CREATE TABLE IF NOT EXISTS agent_credentials (
                 token_hash TEXT PRIMARY KEY,
                 device_id TEXT NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS rollback_sources (
+                device_id TEXT NOT NULL,
+                deployment_id TEXT NOT NULL,
+                target_id TEXT NOT NULL,
+                PRIMARY KEY (device_id, deployment_id)
             )
         """)
     return db
@@ -95,12 +105,12 @@ def claim_device(db, code, device_id):
     db.execute("DELETE FROM pairings WHERE token_hash = ?", (pairing[0],))
 
 
-def assign_device(db, device_id, url, deployment_id=None):
+def assign_device(db, device_id, url, deployment_id=None, rollback_of=None):
     deployment_id = deployment_id or secrets.token_hex(16)
     existing = deployment(db, device_id, deployment_id)
     if existing:
-        if existing["url"] != url:
-            raise ValueError("This deployment ID already has a different URL.")
+        if existing["url"] != url or existing.get("rollback_of") != rollback_of:
+            raise ValueError("This deployment ID is already used for a different request.")
         return existing
     result = db.execute("UPDATE devices SET url = ? WHERE id = ?", (url, device_id))
     if result.rowcount == 0:
@@ -109,19 +119,61 @@ def assign_device(db, device_id, url, deployment_id=None):
                (device_id,))
     db.execute("INSERT INTO deployments (device_id, id, url) VALUES (?, ?, ?)",
                (device_id, deployment_id, url))
+    if rollback_of:
+        db.execute("INSERT INTO rollback_sources VALUES (?, ?, ?)",
+                   (device_id, deployment_id, rollback_of))
     return deployment(db, device_id, deployment_id)
 
 
+def deployment_records(db, device_id, deployment_id=None, limit=1):
+    rows = db.execute("""
+        SELECT d.id, d.url, d.status,
+               d.rowid = (SELECT MAX(rowid) FROM deployments WHERE device_id = ?),
+               r.target_id
+        FROM deployments d
+        LEFT JOIN rollback_sources r ON r.device_id = d.device_id AND r.deployment_id = d.id
+        WHERE d.device_id = ? AND (? IS NULL OR d.id = ?)
+        ORDER BY d.rowid DESC LIMIT ?
+    """, (device_id, device_id, deployment_id, deployment_id, limit)).fetchall()
+    return [
+        {"id": identifier, "url": url, "status": status, "current": bool(current),
+         **({"rollback_of": target} if target else {})}
+        for identifier, url, status, current, target in rows
+    ]
+
+
 def deployment(db, device_id, deployment_id=None):
-    row = db.execute("""
-        SELECT id, url, status, rowid = (SELECT MAX(rowid) FROM deployments WHERE device_id = ?)
+    records = deployment_records(db, device_id, deployment_id)
+    return records[0] if records else None
+
+
+def previous_active_deployment(db, device_id):
+    return db.execute("""
+        SELECT id, url
         FROM deployments
-        WHERE device_id = ? AND (? IS NULL OR id = ?)
+        WHERE device_id = ? AND status = 'active'
+          AND rowid < (SELECT MAX(rowid) FROM deployments WHERE device_id = ?)
         ORDER BY rowid DESC LIMIT 1
-    """, (device_id, device_id, deployment_id, deployment_id)).fetchone()
-    if row is None:
-        return None
-    return dict(id=row[0], url=row[1], status=row[2], current=bool(row[3]))
+    """, (device_id, device_id)).fetchone()
+
+
+def rollback_device(db, device_id, request_id, target_id, current_id):
+    existing = deployment(db, device_id, request_id)
+    if existing:
+        if existing.get("rollback_of") != target_id:
+            raise ValueError("This deployment ID is already used for a different request.")
+        return existing
+    current = deployment(db, device_id)
+    if not current or current["id"] != current_id:
+        raise ValueError("The current deployment has changed. Review it before rolling back.")
+    target = deployment(db, device_id, target_id)
+    if not target or target["current"] or target["status"] != "active":
+        raise ValueError("Choose an earlier deployment that the tablet confirmed as active.")
+    return assign_device(db, device_id, target["url"], request_id, rollback_of=target_id)
+
+
+def valid_deployment_id(value):
+    return isinstance(value, str) and DEPLOYMENT_ID.fullmatch(value) is not None
 
 
 def serve(path, host, port, portal_password=None):
@@ -137,10 +189,10 @@ def serve(path, host, port, portal_password=None):
             return None
 
         def do_POST(self):
-            if self.path in ("/portal/claim", "/portal/assign"):
+            if self.path in ("/portal/claim", "/portal/assign", "/portal/rollback"):
                 self.portal_submit()
                 return
-            if self.path == "/v1/agent/deployments":
+            if self.path in ("/v1/agent/deployments", "/v1/agent/rollback"):
                 self.agent_request()
                 return
             if self.path == "/v1/device/report":
@@ -183,7 +235,8 @@ def serve(path, host, port, portal_password=None):
             self.send_json(status, payload)
 
         def do_GET(self):
-            if self.path == "/v1/agent/device" or re.fullmatch(r"/v1/agent/deployments/[a-f0-9]{32}", self.path):
+            if (self.path in ("/v1/agent/device", "/v1/agent/deployments")
+                    or re.fullmatch(r"/v1/agent/deployments/[a-f0-9]{32}", self.path)):
                 self.agent_request()
                 return
             if self.path in ("/portal", "/portal/pair.js"):
@@ -235,17 +288,25 @@ def serve(path, host, port, portal_password=None):
                 self.send_error(401)
                 return
             if self.command == "POST":
+                rollback = self.path == "/v1/agent/rollback"
                 try:
                     data = self.json_object()
                     deployment_id = data.get("id")
-                    if not isinstance(deployment_id, str) or not re.fullmatch(r"[a-f0-9]{32}", deployment_id):
+                    if not valid_deployment_id(deployment_id):
                         raise ValueError
-                    url = data.get("url")
-                    if not isinstance(url, str):
-                        raise ValueError
-                    url = app_url(url)
+                    if rollback:
+                        target_id, current_id = data.get("target_id"), data.get("current_id")
+                        if not all(map(valid_deployment_id, (target_id, current_id))):
+                            raise ValueError
+                    else:
+                        url = data.get("url")
+                        if not isinstance(url, str):
+                            raise ValueError
+                        url = app_url(url)
                 except (ValueError, argparse.ArgumentTypeError):
-                    self.send_json(400, {"error": "Provide a 32-character lowercase hex ID and an HTTPS URL."})
+                    error = ("Provide id, target_id, and current_id as 32-character lowercase hex IDs."
+                             if rollback else "Provide a 32-character lowercase hex ID and an HTTPS URL.")
+                    self.send_json(400, {"error": error})
                     return
 
             with closing(connect(path)) as db, db:
@@ -256,11 +317,17 @@ def serve(path, host, port, portal_password=None):
                     status, payload = 401, {"error": "Invalid agent credential."}
                 elif self.command == "POST":
                     try:
-                        status, payload = 202, assign_device(db, row[0], url, deployment_id)
+                        if rollback:
+                            payload = rollback_device(db, row[0], deployment_id, target_id, current_id)
+                        else:
+                            payload = assign_device(db, row[0], url, deployment_id)
+                        status = 202
                     except ValueError as error:
                         status, payload = 409, {"error": str(error)}
                 elif self.path == "/v1/agent/device":
                     status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0])}
+                elif self.path == "/v1/agent/deployments":
+                    status, payload = 200, {"deployments": deployment_records(db, row[0], limit=HISTORY_LIMIT)}
                 else:
                     found = deployment(db, row[0], self.path.rsplit("/", 1)[1])
                     status, payload = (200, found) if found else (404, {"error": "Unknown deployment."})
@@ -275,8 +342,7 @@ def serve(path, host, port, portal_password=None):
                 data = self.json_object()
                 identifier = data.get("id")
                 reported = data.get("status")
-                if (not isinstance(identifier, str) or not re.fullmatch(r"[a-f0-9]{32}", identifier)
-                        or reported not in ("active", "failed")):
+                if not valid_deployment_id(identifier) or reported not in ("active", "failed"):
                     raise ValueError
             except ValueError:
                 self.send_json(400, {"error": "Provide a deployment ID and active or failed status."})
@@ -343,7 +409,7 @@ def serve(path, host, port, portal_password=None):
                 if not 0 < length <= 8192:
                     raise ValueError
                 fields = parse_qs(self.rfile.read(length).decode("ascii"),
-                                  strict_parsing=True, max_num_fields=3)
+                                  strict_parsing=True, max_num_fields=5)
                 if any(len(values) != 1 for values in fields.values()):
                     raise ValueError
                 form = {key: values[0] for key, values in fields.items()}
@@ -362,6 +428,13 @@ def serve(path, host, port, portal_password=None):
                             raise ValueError("Enter a device name between 1 and 60 characters.")
                         claim_device(db, form.get("code", "").strip(), device_id)
                         message = f"{device_id} paired."
+                    elif self.path == "/portal/rollback":
+                        ids = [form.get(key) for key in ("id", "target_id", "current_id")]
+                        if not all(map(valid_deployment_id, ids)):
+                            raise ValueError("Reload the portal and choose a rollback target.")
+                        db.execute("BEGIN IMMEDIATE")
+                        restored = rollback_device(db, device_id, *ids)
+                        message = f"Rollback for {device_id}: {restored['status']}."
                     else:
                         assign_device(db, device_id, app_url(form.get("url", "").strip()))
                         message = f"Page assigned to {device_id}."
@@ -372,21 +445,43 @@ def serve(path, host, port, portal_password=None):
 
         def portal_page(self, message="", status=200):
             with closing(connect(path)) as db:
+                db.execute("BEGIN")
                 devices = db.execute("SELECT id, url FROM devices ORDER BY id").fetchall()
+                devices = [(device_id, url, deployment(db, device_id), previous_active_deployment(db, device_id))
+                           for device_id, url in devices]
             cards = []
-            for device_id, url in devices:
+            for device_id, url, current, previous in devices:
                 device = escape(device_id)
+                if current:
+                    status_label = current["status"].capitalize()
+                else:
+                    status_label = "Status unavailable" if url else "No page assigned"
                 cards.append(f"""
+                    <article class="device-card">
+                      <h3>{device}</h3>
+                      <p>Deployment status: {status_label}</p>
                     <form method="post" action="/portal/assign" class="device">
                       <input type="hidden" name="csrf" value="{csrf}">
                       <input type="hidden" name="device" value="{device}">
-                      <h3>{device}</h3>
                       <label>Page URL
                         <input type="url" name="url" value="{escape(url or '')}"
                                placeholder="https://…" required>
                       </label>
                       <button type="submit">Assign page</button>
                     </form>""")
+                if current and previous:
+                    target_id, target_url = previous
+                    cards.append(f"""
+                        <form method="post" action="/portal/rollback">
+                          <input type="hidden" name="csrf" value="{csrf}">
+                          <input type="hidden" name="device" value="{device}">
+                          <input type="hidden" name="id" value="{secrets.token_hex(16)}">
+                          <input type="hidden" name="target_id" value="{target_id}">
+                          <input type="hidden" name="current_id" value="{current['id']}">
+                          <p>Previously confirmed page: <code>{escape(target_url)}</code></p>
+                          <button type="submit">Restore previous page</button>
+                        </form>""")
+                cards.append("</article>")
             template = Template((portal_files / "index.html").read_text(encoding="utf-8"))
             page = template.substitute(
                 csrf=csrf,

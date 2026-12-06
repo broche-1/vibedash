@@ -144,7 +144,22 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(self.http("POST", "/portal/assign", auth, assign)[0], 400)
         assign["url"] = "https://example.com/calendar"
         self.assertEqual(self.http("POST", "/portal/assign", auth, assign)[0], 200)
-        self.assertEqual(self.assignment(token)[1]["url"], assign["url"])
+        good = self.assignment(token)[1]
+        self.assertEqual(good["url"], assign["url"])
+        report = {"id": good["deployment_id"], "status": "active"}
+        self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {token}", data=report)[0], 200)
+        assign["url"] = "https://example.com/new"
+        status, _, html = self.http("POST", "/portal/assign", auth, assign)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Restore previous page", html)
+        rollback_form = html.split(b'action="/portal/rollback"', 1)[1].split(b'</form>', 1)[0]
+        rollback_id = re.search(rb'name="id" value="([^"]+)"', rollback_form).group(1).decode()
+        data = {"csrf": csrf, "device": device, "id": rollback_id,
+                "target_id": good["deployment_id"], "current_id": self.assignment(token)[1]["deployment_id"]}
+        status, _, html = self.http("POST", "/portal/rollback", auth, data)
+        self.assertEqual(status, 200)
+        self.assertIn(b"pending", html)
+        self.assertEqual(self.assignment(token), (200, {"url": good["url"], "deployment_id": rollback_id}))
 
     def test_unconfigured_portal_is_disabled(self):
         self.assertEqual(self.http("GET", "/portal")[0], 404)
@@ -195,6 +210,47 @@ class RegistryPairingTest(unittest.TestCase):
         with closing(registry.connect(self.db)) as db, db:
             db.execute("UPDATE devices SET url = ? WHERE id = 'kitchen'", (url,))
         self.assertEqual(self.assignment(tablet), (200, {"url": url}))
+
+    def test_rollback_requires_a_confirmed_release_and_current_assignment(self):
+        tablet = self.cli("register", "kitchen").stdout.strip()
+        agent = self.cli("grant-agent", "kitchen").stdout.strip()
+        self.cli("register", "office")
+        other_agent = self.cli("grant-agent", "office").stdout.strip()
+        history = "/v1/agent/deployments"
+        rollback = "/v1/agent/rollback"
+        good = {"id": "a" * 32, "url": "https://example.com/calendar"}
+        bad = {"id": "b" * 32, "url": "https://example.com/missing"}
+        repair = {"id": "c" * 32, "target_id": good["id"], "current_id": bad["id"]}
+
+        def request(method, path, credential, data=None):
+            status, _, body = self.http(method, path, f"Bearer {credential}", data=data)
+            return status, json.loads(body)
+
+        self.assertEqual(request("POST", history, agent, good)[0], 202)
+        self.assertEqual(request("POST", rollback, agent, repair)[0], 409)
+        report = "/v1/device/report"
+        self.assertEqual(request("POST", report, tablet, {"id": good["id"], "status": "active"})[0], 200)
+        self.assertEqual(request("POST", history, agent, bad)[0], 202)
+        self.assertEqual(request("POST", report, tablet, {"id": bad["id"], "status": "failed"})[0], 200)
+        self.assertEqual(request("POST", rollback, agent, {**repair, "target_id": bad["id"]})[0], 409)
+        self.assertEqual(request("POST", rollback, agent, {**repair, "current_id": good["id"]})[0], 409)
+        office = {"id": "d" * 32, "url": "https://example.com/office"}
+        self.assertEqual(request("POST", history, other_agent, office)[0], 202)
+        self.assertEqual(request("POST", rollback, other_agent, {**repair, "current_id": office["id"]})[0], 409)
+        self.assertEqual(request("GET", history, other_agent)[1]["deployments"][0]["id"], office["id"])
+
+        result = {"id": repair["id"], "url": good["url"], "status": "pending", "current": True,
+                  "rollback_of": good["id"]}
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            attempts = list(executor.map(lambda _: request("POST", rollback, agent, repair), range(2)))
+        self.assertEqual(attempts, [(202, result), (202, result)])
+        self.assertEqual(self.assignment(tablet), (200, {"url": good["url"], "deployment_id": repair["id"]}))
+        self.assertEqual(request("POST", history, agent, {"id": repair["id"], "url": good["url"]})[0], 409)
+        self.assertEqual(request("POST", report, tablet, {"id": repair["id"], "status": "active"})[0], 200)
+        self.assertEqual(request("POST", rollback, agent, repair)[1]["status"], "active")
+        _, response = request("GET", history, agent)
+        self.assertEqual([(entry["id"], entry["status"]) for entry in response["deployments"]],
+                         [(repair["id"], "active"), (bad["id"], "failed"), (good["id"], "active")])
 
 
 if __name__ == "__main__":
