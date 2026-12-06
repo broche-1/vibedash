@@ -2,6 +2,8 @@
 
 VibeDash is a native Android runtime that displays hosted HTTPS apps on a tablet. The prototype uses Wikipedia’s mobile Calendar article as a temporary page for checking touch, scrolling, and rotation.
 
+Agents building a dashboard should start with the [household dashboard agent guide](public/agent-guide.md). It’s also [available on Vercel](https://vibedash-phi.vercel.app/agent-guide) for cloud agents.
+
 ## Build and run
 
 Use JDK 17, Gradle 8.11.1, Android SDK Platform 36, and Android SDK Build-Tools 35.0.0. Configure the SDK through Android Studio or set `ANDROID_HOME`.

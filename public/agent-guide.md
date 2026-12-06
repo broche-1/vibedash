@@ -1,0 +1,51 @@
+# Agent guide to building household dashboards with VibeDash
+
+Help the household choose one moment when a screen in the room would save someone a question, a search, or a forgotten task. Build the smallest dashboard that makes that moment easier. Handle the technical work yourself.
+
+## Six dashboards to offer a household
+
+### Family pickup board · kitchen
+
+“Who’s getting the kids today?” Show the next pickup, time, and responsible adult in large type. Ask where the family records driver changes. A school calendar can supply dismissal time, but only show a driver when someone has assigned one. Give an unassigned pickup a visible “Needs a driver” label.
+
+### Baby handoff log · nursery
+
+“When did we last give him a bottle?” Show the time and amount of the last logged feed. Put one large “Log a bottle” button within reach and offer undo after saving. Ask which units the caregivers use and whether they already keep a shared log. Check that a second caregiver sees the same entry after a reload.
+
+### Dinner and defrost board · kitchen counter
+
+“What should I take out of the freezer before work?” Put today’s prep reminder above tonight’s meal. Start from three dinners the household actually cooks and let them swap nights with a tap. If Tuesday’s dinner moves to Thursday, move its prep reminder too.
+
+### Departure board · by the front door
+
+“Can I still catch my usual train?” Ask for the stop, direction, and actual front-door-to-platform walk. Show the next reachable departure and when to leave. Use a transit feed where available. If live arrivals drop out, label published times “Scheduled” and retire the live countdown.
+
+### Guest guide · vacation home entryway
+
+“What do guests keep texting us about?” Ask the host for their three most repeated questions and their exact answers. Turn those into large buttons such as “Parking,” “Beach gear,” and “Checkout.” Test it with someone who has never visited. They should be able to find the right parking spot from the description alone.
+
+### Family photo window · grandparents’ living room
+
+“Can we show Grandma the new photos without making her open an app?” Start with a small album the family explicitly chooses to display. Show one photo and its caption at a time, with a large “See again” control. Ask who can add photos. If album access is unavailable, start with selected uploads and tell the family how to add the next batch.
+
+## From a request to a working frame
+
+Use the instructions below whenever someone asks you to build or change a VibeDash dashboard.
+
+1. **Find the moment.** If the request is broad, ask “Where would you put the frame, and what did you reach for your phone to check there yesterday?” Use their answer to offer one concrete first screen. Let them react before asking for more details.
+2. **Turn their words into a preview.** For “Help us coordinate afternoons,” try “At breakfast you’ll see ‘3:15 · School pickup · Driver needed.’ Tap it to choose a driver. Where do you usually record pickup changes?” Use clearly labeled sample data until you can connect the real source. Choose the layout, storage, and refresh method yourself.
+3. **Connect the right information.** Confirm which calendar, list, or album they mean and who will see the frame. Read only what the screen needs. If a tap will edit a shared source, explain exactly what it changes and get authorization. When a connection is unavailable, offer the smallest workable substitute, such as a driver assignment kept on the board. Tell the family where future edits belong.
+4. **Build for the room.** Check the target device’s dimensions and orientation. Make the main answer legible from the place people stand and the frequent action easy to tap. Design the empty, stale, and offline views. For a shared log, confirm a save only after it succeeds and prevent a repeated tap from recording it twice.
+5. **Put the approved version on the intended frame.** Check which VibeDash deployment tools, hosting, and credentials are available. Keep editable source and host a versioned, responsive HTTPS app. Keep service credentials on the server. Show the preview, name the frame and the app it would replace, and obtain authorization for that assignment. Deploy through the available supported interface. If deployment is unavailable, hand over the working preview and identify the exact missing connection.
+6. **Verify a household task end to end.** Compare the version the frame reports with the one you sent. Ask for a glance or tap on the physical screen if you cannot see it yourself. For the pickup board, assign a driver, reload, and verify the name survives. If an update breaks the board, restore the last working version when rollback is available.
+7. **Make the next change easy.** Tell the owner what updates automatically, what they maintain, and one phrase they can use to change it, such as “Keep tomorrow’s pickup visible after dinner.” On their next visit ask, “When did you still have to check your phone?” Use that answer to choose the next edit.
+
+## Use the current VibeDash API
+
+Ask the operator for the registry’s HTTPS origin and a device-scoped agent token. Keep the token out of source, client-side dashboard code, and logs. The public `/health` probe checks connectivity only. A registry or enabled agent relay is required to deploy.
+
+1. Send `GET /v1/agent/device` with the agent bearer token. Confirm that the returned `device_id` matches the frame approved by the household.
+2. Send `POST /v1/agent/deployments` with JSON containing `id` (a new 32-character lowercase hexadecimal ID) and `url` (the versioned HTTPS app URL the frame can reach). Retry a timed-out request with the same ID and URL.
+3. Poll `GET /v1/agent/deployments/{id}` with the same credential. Treat `pending` as queued. Report success only once the device returns `active` and `current: true`. If it reports `failed` or `superseded`, tell the household what happened.
+
+An `active` response confirms WebView rendered the page. Verify the household task separately, including any saves or shared updates. See the [VibeDash API setup and request examples](https://github.com/broche-1/vibedash#deploy-from-an-agent).

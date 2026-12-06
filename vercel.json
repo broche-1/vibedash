@@ -4,6 +4,7 @@
   "outputDirectory": "public",
   "rewrites": [
     {"source": "/health", "destination": "/health.json"},
+    {"source": "/agent-guide", "destination": "/agent-guide.md"},
     {"source": "/v1/agent/device", "destination": "/api/agent-relay?operation=device"},
     {"source": "/v1/agent/deployments", "destination": "/api/agent-relay?operation=deploy"},
     {"source": "/v1/agent/deployments/:id", "destination": "/api/agent-relay?operation=status&id=:id"}
