@@ -1,0 +1,81 @@
+# VibeDash Android prototype
+
+VibeDash is a native Android runtime that displays hosted HTTPS apps on a tablet. The prototype uses Wikipedia’s mobile Calendar article as a temporary page for checking touch, scrolling, and rotation.
+
+## Build and run
+
+Use JDK 17, Gradle 8.11.1, Android SDK Platform 36, and Android SDK Build-Tools 35.0.0. Configure the SDK through Android Studio or set `ANDROID_HOME`.
+
+```sh
+gradle :app:assembleDebug
+adb install -r app/build/outputs/apk/debug/app-debug.apk
+```
+
+Open **VibeDash** from the launcher on an Android 11 or newer device. Use a stock tablet for the physical smoke test.
+
+- Check that the article fills the screen, scrolling and same-origin links respond to touch, and the display remains awake while the app is foregrounded.
+- Rotate the tablet and verify the page still renders.
+- With Wi-Fi off, open the app and check that a failed load offers **Try again**. Reconnect and retry.
+- Swipe from a screen edge to reveal Android’s system bars and leave the app.
+
+## Assign a page remotely
+
+The bench registry uses Python 3 and SQLite. From the project directory, start it on loopback.
+
+```sh
+export VIBEDASH_PORTAL_PASSWORD="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+printf '%s\n' "$VIBEDASH_PORTAL_PASSWORD"
+python3 control_plane/registry.py serve
+```
+
+Keep the printed password private. Expose the loopback server through an HTTPS reverse proxy reachable from the tablet and phone, with a certificate both trust. Keep the HTTP listener private and restrict the proxy to your test network. The portal uses one bench operator login.
+
+Configure the installed debug build with the registry’s HTTPS origin. Use `run-as` to write the config into the app’s private storage.
+
+```sh
+adb shell am force-stop com.vibedash.runtime
+adb shell 'run-as com.vibedash.runtime mkdir -p files'
+printf '%s\n' '{"registry":"https://registry.example.com"}' |
+    adb shell -T 'run-as com.vibedash.runtime sh -c "cat > files/device.json"'
+```
+
+Replace the example origin before running the command. Relaunch VibeDash and scan the QR code with a phone. Sign in as **operator** using the printed password. The portal fills in the pairing code from the QR link. Enter a device name and select **Pair tablet**, then enter an HTTPS URL under the new tablet and select **Assign page**.
+
+You can also open `/portal` on the same HTTPS origin and type the displayed code. The code expires after 10 minutes and can be claimed once. The app shows a fresh code after expiry when it can reach the registry. Existing debug configs with an explicit token still work.
+
+The app polls immediately when opened and waits 15 seconds between subsequent polls. Assign one URL and confirm it loads before assigning a second. With the tablet offline, confirm polling preserves the current page, then reconnect and check that the new assignment arrives.
+
+For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` and use `claim YOUR_CODE kitchen` and `assign kitchen https://en.m.wikipedia.org/wiki/Calendar` with `registry.py`.
+
+## Deploy from an agent
+
+Grant the agent a token for the tablet it can deploy to. The command prints the token once. Pass it to the agent through a secret configuration value.
+
+```sh
+python3 control_plane/registry.py grant-agent kitchen
+```
+
+For this example, set `REGISTRY` to your registry’s HTTPS origin and load the token into `VIBEDASH_AGENT_TOKEN`. Use a new ID for each intended deployment. If a request times out, retry with the same ID and URL.
+
+```sh
+deployment_id="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+curl -fsS "$REGISTRY/v1/agent/device" \
+  -H "Authorization: Bearer $VIBEDASH_AGENT_TOKEN"
+curl -fsS "$REGISTRY/v1/agent/deployments" \
+  -H "Authorization: Bearer $VIBEDASH_AGENT_TOKEN" \
+  -H 'Content-Type: application/json' \
+  --data "{\"id\":\"$deployment_id\",\"url\":\"https://en.m.wikipedia.org/wiki/Calendar\"}"
+curl -fsS "$REGISTRY/v1/agent/deployments/$deployment_id" \
+  -H "Authorization: Bearer $VIBEDASH_AGENT_TOKEN"
+```
+
+A new assignment starts as `pending`. The tablet reports `active` after WebView commits the page and confirms its visual state. A main-page load error, render process exit, or load timeout reports `failed`. This verifies rendering without checking application-specific data or login. The response’s `current` field identifies the current assignment. A pending deployment replaced before it reports is marked `superseded`. A tablet that is offline may stay pending until it reconnects.
+
+Run `python3 control_plane/registry.py revoke-agents kitchen` to revoke all agent tokens for that device.
+
+## Physical tablet checks
+
+- Record the Android build and WebView version before testing.
+- Verify touch and readability in portrait and landscape. Leave VibeDash foregrounded and confirm that the display stays awake.
+- Restart the tablet and record whether VibeDash launches on its own. Reopen it manually if needed and check that it loads the saved assignment.
+- Remove and restore power while the tablet is charged. Record whether the tablet stays on or restarts and whether the assigned page is visible afterward.

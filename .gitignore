@@ -1,0 +1,9 @@
+.DS_Store
+.gradle/
+.idea/
+.kotlin/
+build/
+local.properties
+__pycache__/
+*.sqlite3
+*.sqlite3-*

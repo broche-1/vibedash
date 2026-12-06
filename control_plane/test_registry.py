@@ -1,0 +1,201 @@
+import base64
+import json
+import re
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import closing
+from io import BytesIO
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+import time
+import unittest
+from unittest.mock import patch
+from urllib.parse import urlencode
+
+from control_plane import registry
+
+
+class RegistryPairingTest(unittest.TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.db = Path(directory.name) / "test.sqlite3"
+        with patch.object(registry, "ThreadingHTTPServer") as server:
+            registry.serve(self.db, "127.0.0.1", 0)
+            self.handler = server.call_args.args[1]
+
+    def cli(self, *args):
+        return subprocess.run(
+            [sys.executable, str(Path(registry.__file__)), "--db", str(self.db), *args],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+
+    def request(self, method, path, token):
+        status, headers, body = self.http(method, path, f"Bearer {token}")
+        return status, json.loads(body) if b"application/json" in headers else None
+
+    def http(self, method, path, auth="", form=None, data=None):
+        headers = f"{method} {path} HTTP/1.0\r\nAuthorization: {auth}\r\n"
+        body = b""
+        if form is not None:
+            body = urlencode(form).encode()
+            headers += f"Content-Type: application/x-www-form-urlencoded\r\nContent-Length: {len(body)}\r\n"
+        if data is not None:
+            body = json.dumps(data).encode()
+            headers += f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n"
+        wire = headers.encode() + b"\r\n" + body
+
+        class Handler(self.handler):
+            def setup(self):
+                self.rfile = BytesIO(wire)
+                self.wfile = BytesIO()
+
+            def finish(self):
+                pass
+
+            def log_message(self, *_):
+                pass
+
+        response = Handler(None, ("127.0.0.1", 0), None).wfile.getvalue()
+        headers, body = response.split(b"\r\n\r\n", 1)
+        status = int(headers.split()[1])
+        return status, headers, body
+
+    def begin(self, token):
+        return self.request("POST", "/v1/device/pairing", token)
+
+    def assignment(self, token):
+        return self.request("GET", "/v1/device/assignment", token)
+
+    def test_pairing_is_idempotent_and_claim_is_single_use(self):
+        token = secrets.token_urlsafe(32)
+        self.assertEqual(self.assignment(token), (401, None))
+        status, payload = self.begin(token)
+        self.assertEqual(status, 201)
+        self.assertEqual(self.begin(token), (200, payload))
+        self.assertEqual(self.assignment(payload["code"]), (401, None))
+
+        names = ("kitchen", "office")
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            claims = executor.map(lambda name: self.cli("claim", payload["code"], name), names)
+            results = list(claims)
+        self.assertEqual(sorted(result.returncode for result in results), [0, 2])
+
+        winner = next(name for name, result in zip(names, results) if result.returncode == 0)
+        self.assertEqual(self.assignment(token), (200, {"url": None}))
+        self.assertEqual(self.begin(token), (200, {"code": None}))
+        self.assertEqual(self.cli("assign", winner, "https://example.com/first").returncode, 0)
+        self.assertEqual(self.assignment(token)[1]["url"], "https://example.com/first")
+        self.assertEqual(self.assignment(secrets.token_urlsafe(32)), (401, None))
+
+    def test_expired_codes_cannot_be_claimed(self):
+        token = secrets.token_urlsafe(32)
+        status, payload = self.begin(token)
+        self.assertEqual(status, 201)
+        with closing(registry.connect(self.db)) as db, db:
+            db.execute("UPDATE pairings SET expires_at = ?", (int(time.time()) - 1,))
+        self.assertEqual(self.cli("claim", payload["code"], "kitchen").returncode, 2)
+        status, _ = self.begin(token)
+        self.assertEqual(status, 201)
+
+    def test_duplicate_device_name_does_not_consume_code(self):
+        manual = self.cli("register", "kitchen")
+        self.assertEqual(manual.returncode, 0)
+        self.assertEqual(self.assignment(manual.stdout.strip()), (200, {"url": None}))
+        token = secrets.token_urlsafe(32)
+        _, payload = self.begin(token)
+        self.assertEqual(self.cli("claim", payload["code"], "kitchen").returncode, 2)
+        self.assertEqual(self.cli("claim", payload["code"], "office").returncode, 0)
+        self.assertEqual(self.assignment(token), (200, {"url": None}))
+
+    def test_operator_can_claim_and_assign_from_portal(self):
+        password = secrets.token_urlsafe(24)
+        with patch.object(registry, "ThreadingHTTPServer") as server:
+            registry.serve(self.db, "127.0.0.1", 0, password)
+            self.handler = server.call_args.args[1]
+
+        credentials = base64.b64encode(f"operator:{password}".encode()).decode()
+        auth = f"Basic {credentials}"
+        status, headers, _ = self.http("GET", "/portal")
+        self.assertEqual(status, 401)
+        self.assertIn(b"WWW-Authenticate: Basic", headers)
+
+        token = secrets.token_urlsafe(32)
+        _, pairing = self.begin(token)
+        status, headers, html = self.http("GET", "/portal", auth)
+        self.assertEqual(status, 200)
+        self.assertIn(b"frame-ancestors 'none'", headers)
+        csrf = re.search(rb'name="csrf" value="([^"]+)"', html).group(1).decode()
+        device = 'Kitchen <test> "tablet"'
+        claim = {"code": pairing["code"], "device": device}
+        self.assertEqual(self.http("POST", "/portal/claim", auth, claim)[0], 403)
+        self.assertEqual(self.assignment(token), (401, None))
+        claim["csrf"] = csrf
+        status, _, html = self.http("POST", "/portal/claim", auth, claim)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Kitchen &lt;test&gt; &quot;tablet&quot; paired.", html)
+        self.assertEqual(self.http("POST", "/portal/claim", auth, claim)[0], 400)
+        self.assertEqual(self.assignment(token), (200, {"url": None}))
+        assign = {"csrf": csrf, "device": device, "url": "http://example.com/no"}
+        self.assertEqual(self.http("POST", "/portal/assign", auth, assign)[0], 400)
+        assign["url"] = "https://example.com/calendar"
+        self.assertEqual(self.http("POST", "/portal/assign", auth, assign)[0], 200)
+        self.assertEqual(self.assignment(token)[1]["url"], assign["url"])
+
+    def test_unconfigured_portal_is_disabled(self):
+        self.assertEqual(self.http("GET", "/portal")[0], 404)
+        self.assertEqual(self.http("POST", "/portal/claim", form={"csrf": "no"})[0], 404)
+
+    def test_agent_scope_idempotency_and_device_reports(self):
+        tablet = self.cli("register", "kitchen").stdout.strip()
+        other_tablet = self.cli("register", "office").stdout.strip()
+        agent = self.cli("grant-agent", "kitchen").stdout.strip()
+        other_agent = self.cli("grant-agent", "office").stdout.strip()
+        first = {"id": "a" * 32, "url": "https://example.com/one"}
+        second = {"id": "b" * 32, "url": "https://example.com/two"}
+
+        def request(method, path, token, data=None):
+            status, _, body = self.http(method, path, f"Bearer {token}", data=data)
+            return status, json.loads(body)
+
+        endpoint = "/v1/agent/deployments"
+        self.assertEqual(request("POST", endpoint, tablet, first)[0], 401)
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            replays = list(executor.map(lambda _: request("POST", endpoint, agent, first), range(2)))
+        self.assertEqual(replays[0], replays[1])
+        self.assertEqual(replays[0], (202, {**first, "status": "pending", "current": True}))
+        self.assertEqual(request("POST", endpoint, agent, {**first, "url": second["url"]})[0], 409)
+        self.assertEqual(self.assignment(tablet), (200, {"url": first["url"], "deployment_id": first["id"]}))
+        self.assertEqual(self.assignment(other_tablet), (200, {"url": None}))
+        self.assertEqual(request("GET", f"{endpoint}/{first['id']}", other_agent)[0], 404)
+
+        self.assertEqual(request("POST", endpoint, agent, second)[0], 202)
+        report_endpoint = "/v1/device/report"
+        self.assertEqual(request("POST", report_endpoint, tablet, {"id": first["id"], "status": "active"})[0], 409)
+        self.assertEqual(request("POST", report_endpoint, agent, {"id": second["id"], "status": "active"})[0], 401)
+        self.assertEqual(request("POST", report_endpoint, other_tablet, {"id": second["id"], "status": "active"})[0], 409)
+        self.assertEqual(request("GET", f"{endpoint}/{first['id']}", agent)[1]["status"], "superseded")
+        for state in ("failed", "active"):
+            self.assertEqual(request("POST", report_endpoint, tablet, {"id": second["id"], "status": state})[0], 200)
+            self.assertEqual(request("GET", f"{endpoint}/{second['id']}", agent)[1]["status"], state)
+
+        self.assertEqual(request("POST", endpoint, agent, first)[1]["current"], False)
+        self.assertEqual(request("GET", "/v1/agent/device", agent)[1]["deployment"]["id"], second["id"])
+        self.assertEqual(self.cli("revoke-agents", "kitchen").returncode, 0)
+        self.assertEqual(request("GET", "/v1/agent/device", agent)[0], 401)
+        self.assertEqual(request("GET", "/v1/agent/device", other_agent)[0], 200)
+
+    def test_existing_assignment_remains_readable(self):
+        tablet = self.cli("register", "kitchen").stdout.strip()
+        url = "https://example.com/existing"
+        with closing(registry.connect(self.db)) as db, db:
+            db.execute("UPDATE devices SET url = ? WHERE id = 'kitchen'", (url,))
+        self.assertEqual(self.assignment(tablet), (200, {"url": url}))
+
+
+if __name__ == "__main__":
+    unittest.main()

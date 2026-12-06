@@ -1,0 +1,12 @@
+<resources>
+    <string name="app_name">VibeDash</string>
+    <string name="load_failed">VibeDash couldn’t load the page. Check Wi-Fi and try again.</string>
+    <string name="renderer_exited">The page stopped unexpectedly.</string>
+    <string name="retry">Try again</string>
+    <string name="waiting_for_assignment">Waiting for a VibeDash page assignment…</string>
+    <string name="invalid_config">The VibeDash device configuration is invalid.</string>
+    <string name="connecting_to_registry">Connecting to the VibeDash registry…</string>
+    <string name="registry_unavailable">Unable to reach the VibeDash registry. Retrying…</string>
+    <string name="pairing_code">Scan to pair, or enter code %1$s</string>
+    <string name="pairing_qr">QR code for the VibeDash pairing portal</string>
+</resources>
