@@ -6,6 +6,7 @@ from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 import secrets
+import sqlite3
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -14,7 +15,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from control_plane import registry
+from control_plane import portal_auth, registry
 
 
 class RegistryPairingTest(unittest.TestCase):
@@ -38,8 +39,10 @@ class RegistryPairingTest(unittest.TestCase):
         status, headers, body = self.http(method, path, f"Bearer {token}")
         return status, json.loads(body) if b"application/json" in headers else None
 
-    def http(self, method, path, auth="", form=None, data=None):
+    def http(self, method, path, auth="", form=None, data=None, cookie=None):
         headers = f"{method} {path} HTTP/1.0\r\nAuthorization: {auth}\r\n"
+        if cookie:
+            headers += f"Cookie: {cookie}\r\n"
         body = b""
         if form is not None:
             body = urlencode(form).encode()
@@ -210,6 +213,87 @@ class RegistryPairingTest(unittest.TestCase):
         with closing(registry.connect(self.db)) as db, db:
             db.execute("UPDATE devices SET url = ? WHERE id = 'kitchen'", (url,))
         self.assertEqual(self.assignment(tablet), (200, {"url": url}))
+
+    def test_customer_pairing_and_account_isolation(self):
+        google = portal_auth.GoogleSignIn("test-client", "test-secret", "https://registry.example.com")
+
+        def restart():
+            with patch.object(registry, "ThreadingHTTPServer") as server:
+                registry.serve(self.db, "127.0.0.1", 0, google_signin=google)
+                self.handler = server.call_args.args[1]
+
+        def sign_in(subject, pairing_code):
+            status, headers, _ = self.http("POST", "/portal/login", form={"code": pairing_code})
+            self.assertEqual(status, 303)
+            self.assertIn(b"code_challenge_method=S256", headers)
+            state = re.search(rb"Set-Cookie: (__Host-vibedash-signin=([A-Za-z0-9_-]+));", headers)
+            cookie, value = state.group(1).decode(), state.group(2).decode()
+            callback = "/portal/callback?" + urlencode({"state": value, "code": "google-code"})
+            self.assertEqual(self.http("GET", callback)[0], 400)
+            with patch.object(portal_auth.GoogleSignIn, "subject_for_code", return_value=subject) as exchange:
+                status, headers, _ = self.http("GET", callback, cookie=cookie)
+                self.assertEqual(status, 303)
+                self.assertEqual(exchange.call_args.args[0], "google-code")
+                self.assertEqual(self.http("GET", callback, cookie=cookie)[0], 400)
+                self.assertEqual(exchange.call_count, 1)
+            self.assertIn(f"Location: /portal#code={pairing_code}".encode(), headers)
+            self.assertIn(b"Secure; HttpOnly; SameSite=Lax", headers)
+            return re.search(rb"Set-Cookie: (__Host-vibedash-session=[A-Za-z0-9_-]+);", headers).group(1).decode()
+
+        def csrf_for(cookie):
+            status, _, html = self.http("GET", "/portal", cookie=cookie)
+            self.assertEqual(status, 200)
+            return re.search(rb'name="csrf" value="([^"]+)"', html).group(1).decode()
+
+        restart()
+        status, _, html = self.http("GET", "/portal")
+        self.assertEqual(status, 200)
+        self.assertIn(b"Continue with Google", html)
+        devices = [secrets.token_urlsafe(32) for _ in range(2)]
+        owners = {}
+        for subject, device_token in zip(("household-one", "household-two"), devices):
+            _, pairing = self.begin(device_token)
+            cookie = sign_in(subject, pairing["code"])
+            csrf = csrf_for(cookie)
+            claim = {"csrf": csrf, "device": "Kitchen", "code": pairing["code"]}
+            status, _, body = self.http("POST", "/portal/claim", form=claim, cookie=cookie)
+            self.assertEqual(status, 200)
+            self.assertIn(b"Kitchen paired", body)
+            identifier = re.search(rb'name="device" value="([a-f0-9]{32})"', body).group(1).decode()
+            owners[subject] = (cookie, csrf, identifier)
+        first_cookie, first_csrf, first_id = owners["household-one"]
+        other_cookie, other_csrf, other_id = owners["household-two"]
+        self.assertNotEqual(first_id, other_id)
+
+        restart()
+        self.assertEqual(csrf_for(first_cookie), first_csrf)
+        _, _, page = self.http("GET", "/portal", cookie=other_cookie)
+        self.assertIn(other_id.encode(), page)
+        self.assertNotIn(first_id.encode(), page)
+        assignment = {"csrf": other_csrf, "device": first_id, "url": "https://example.com/private"}
+        self.assertEqual(self.http("POST", "/portal/assign", form=assignment, cookie=other_cookie)[0], 400)
+        self.assertEqual(self.assignment(devices[0]), (200, {"url": None}))
+
+        fields = {"csrf": first_csrf, "device": first_id}
+        assigned = {**fields, "url": "https://example.com/private"}
+        self.assertEqual(self.http("POST", "/portal/assign", form=assigned, cookie=first_cookie)[0], 200)
+        self.assertEqual(self.assignment(devices[0])[1]["url"], assigned["url"])
+        self.assertEqual(self.http("POST", "/portal/grant", form=fields, cookie=other_cookie)[0], 403)
+        status, _, html = self.http("POST", "/portal/grant", form=fields, cookie=first_cookie)
+        self.assertEqual(status, 200)
+        token = re.search(rb"shown once: ([A-Za-z0-9_-]{43})", html).group(1).decode()
+        self.assertEqual(self.request("GET", "/v1/agent/device", token)[1]["device_name"], "Kitchen")
+        self.assertEqual(self.http("POST", "/portal/unpair", form=fields, cookie=first_cookie)[0], 400)
+        self.assertEqual(self.http("POST", "/portal/unpair", form={**fields, "confirm": "yes"},
+                                   cookie=first_cookie)[0], 200)
+        self.assertEqual(self.assignment(devices[0])[0], 410)
+        self.assertEqual(self.begin(devices[0])[0], 410)
+        self.assertEqual(self.request("GET", "/v1/agent/device", token)[0], 401)
+        self.assertEqual(self.assignment(devices[1]), (200, {"url": None}))
+        self.assertEqual(self.http("POST", "/portal/logout", form={"csrf": first_csrf}, cookie=first_cookie)[0], 303)
+        self.assertIn(b"Continue with Google", self.http("GET", "/portal", cookie=first_cookie)[2])
+        with closing(sqlite3.connect(self.db)) as db:
+            self.assertEqual(db.execute("SELECT count(*) FROM device_owners").fetchone()[0], 1)
 
     def test_rollback_requires_a_confirmed_release_and_current_assignment(self):
         tablet = self.cli("register", "kitchen").stdout.strip()

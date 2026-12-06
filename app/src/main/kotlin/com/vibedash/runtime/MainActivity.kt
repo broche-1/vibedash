@@ -58,7 +58,7 @@ class MainActivity : Activity() {
         screen = FrameLayout(this)
         setContentView(screen)
 
-        val config = runCatching { DeviceRegistry.fromFile(this) }
+        val config = runCatching { DeviceRegistry.fromConfiguration(this) }
         if (config.isFailure) {
             showStatus(R.string.invalid_config)
             return
@@ -85,6 +85,10 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        startPolling()
+    }
+
+    private fun startPolling() {
         val device = registry ?: return
         val generation = ++pollGeneration
         pollTask = pollExecutor.scheduleWithFixedDelay({
@@ -110,6 +114,20 @@ class MainActivity : Activity() {
                                     showStatus(R.string.waiting_for_assignment)
                                 } else {
                                     loadDesired()
+                                }
+                            }
+                            DeviceRegistry.State.Unpaired -> {
+                                clearAssignment(device)
+                                val replacement = runCatching { device.renewIdentity(this) }.getOrNull()
+                                pollTask?.cancel(true)
+                                pollTask = null
+                                registry = replacement
+                                if (replacement == null) {
+                                    showStatus(R.string.device_unpaired)
+                                } else {
+                                    lastDeviceState = null
+                                    showStatus(R.string.connecting_to_registry)
+                                    startPolling()
                                 }
                             }
                         }

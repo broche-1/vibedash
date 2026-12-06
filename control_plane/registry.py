@@ -4,7 +4,6 @@ import argparse
 import base64
 import binascii
 from contextlib import closing
-import hashlib
 from html import escape
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -17,6 +16,14 @@ import sqlite3
 from string import Template
 import time
 from urllib.parse import parse_qs, urlsplit
+from urllib.error import URLError
+
+if __package__:
+    from . import portal_auth
+else:
+    import portal_auth
+
+token_hash = portal_auth.token_hash
 
 PAIRING_TTL_SECONDS = 600
 MAX_PENDING_PAIRINGS = 100
@@ -64,11 +71,30 @@ def connect(path):
                 PRIMARY KEY (device_id, deployment_id)
             )
         """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS device_owners (
+                device_id TEXT PRIMARY KEY,
+                subject TEXT NOT NULL,
+                name TEXT NOT NULL
+            )
+        """)
+        db.execute("CREATE TABLE IF NOT EXISTS revoked_devices (token_hash TEXT PRIMARY KEY)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS portal_signins (
+                state_hash TEXT PRIMARY KEY,
+                verifier TEXT NOT NULL,
+                pairing_code TEXT,
+                expires_at INTEGER NOT NULL
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS portal_sessions (
+                token_hash TEXT PRIMARY KEY,
+                subject TEXT NOT NULL,
+                expires_at INTEGER NOT NULL
+            )
+        """)
     return db
-
-
-def token_hash(token):
-    return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
 def app_url(value):
@@ -176,7 +202,26 @@ def valid_deployment_id(value):
     return isinstance(value, str) and DEPLOYMENT_ID.fullmatch(value) is not None
 
 
-def serve(path, host, port, portal_password=None):
+def issue_agent_token(db, device_id):
+    if not db.execute("SELECT 1 FROM devices WHERE id = ?", (device_id,)).fetchone():
+        raise ValueError("Unknown device.")
+    token = secrets.token_urlsafe(32)
+    db.execute("INSERT INTO agent_credentials VALUES (?, ?)", (token_hash(token), device_id))
+    return token
+
+
+def unpair_device(db, device_id):
+    db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
+    db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM rollback_sources WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM deployments WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM device_owners WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM devices WHERE id = ?", (device_id,))
+
+
+def serve(path, host, port, portal_password=None, google_signin=None):
+    if portal_password is not None and google_signin is not None:
+        raise ValueError("Configure either the bench operator or customer accounts.")
     csrf = secrets.token_urlsafe(32)
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
@@ -189,7 +234,11 @@ def serve(path, host, port, portal_password=None):
             return None
 
         def do_POST(self):
-            if self.path in ("/portal/claim", "/portal/assign", "/portal/rollback"):
+            if self.path == "/portal/login" and google_signin:
+                self.start_google_signin()
+                return
+            if self.path in ("/portal/claim", "/portal/assign", "/portal/rollback",
+                             "/portal/unpair", "/portal/grant", "/portal/revoke", "/portal/logout"):
                 self.portal_submit()
                 return
             if self.path in ("/v1/agent/deployments", "/v1/agent/rollback"):
@@ -215,8 +264,11 @@ def serve(path, host, port, portal_password=None):
                 now = int(time.time())
                 db.execute("DELETE FROM pairings WHERE expires_at <= ?", (now,))
                 device = db.execute("SELECT 1 FROM devices WHERE token_hash = ?", (digest,)).fetchone()
+                revoked = db.execute("SELECT 1 FROM revoked_devices WHERE token_hash = ?", (digest,)).fetchone()
                 pairing = db.execute("SELECT code FROM pairings WHERE token_hash = ?", (digest,)).fetchone()
-                if device:
+                if revoked:
+                    status, payload = 410, {"error": "Tablet was unpaired."}
+                elif device:
                     status, payload = 200, {"code": None}
                 elif pairing:
                     status, payload = 200, {"code": pairing[0]}
@@ -235,19 +287,25 @@ def serve(path, host, port, portal_password=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.path == "/health":
+                with closing(connect(path)) as db:
+                    db.execute("SELECT 1 FROM devices LIMIT 1").fetchone()
+                self.send_json(200, {"status": "ok", "service": "vibedash-registry"})
+                return
+            if google_signin and urlsplit(self.path).path == "/portal/callback":
+                self.finish_google_signin()
+                return
             if (self.path in ("/v1/agent/device", "/v1/agent/deployments")
                     or re.fullmatch(r"/v1/agent/deployments/[a-f0-9]{32}", self.path)):
                 self.agent_request()
                 return
             if self.path in ("/portal", "/portal/pair.js"):
-                if self.portal_authorized():
-                    if self.path == "/portal":
-                        self.portal_page()
-                    else:
-                        self.send_body(
-                            200, "text/javascript; charset=utf-8",
-                            (portal_files / "pair.js").read_bytes(),
-                        )
+                if self.path == "/portal/pair.js" and (google_signin or portal_password is not None):
+                    self.send_body(200, "text/javascript; charset=utf-8", (portal_files / "pair.js").read_bytes())
+                else:
+                    account = self.portal_account()
+                    if account is not None:
+                        self.portal_page(account)
                 return
             if self.path != "/v1/device/assignment":
                 self.send_error(404)
@@ -256,6 +314,7 @@ def serve(path, host, port, portal_password=None):
             token = self.bearer_token()
             row = None
             desired = None
+            revoked = None
             if token:
                 with closing(connect(path)) as db:
                     db.execute("BEGIN")
@@ -264,9 +323,12 @@ def serve(path, host, port, portal_password=None):
                     ).fetchone()
                     if row:
                         desired = deployment(db, row[0])
+                    else:
+                        revoked = db.execute("SELECT 1 FROM revoked_devices WHERE token_hash = ?",
+                                             (token_hash(token),)).fetchone()
 
             if row is None:
-                self.send_error(401)
+                self.send_error(410 if revoked else 401)
                 return
 
             self.send_json(200, {"url": row[1], **({"deployment_id": desired["id"]} if desired else {})})
@@ -325,7 +387,9 @@ def serve(path, host, port, portal_password=None):
                     except ValueError as error:
                         status, payload = 409, {"error": str(error)}
                 elif self.path == "/v1/agent/device":
-                    status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0])}
+                    owner = db.execute("SELECT name FROM device_owners WHERE device_id = ?", (row[0],)).fetchone()
+                    status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0]),
+                                            **({"device_name": owner[0]} if owner else {})}
                 elif self.path == "/v1/agent/deployments":
                     status, payload = 200, {"deployments": deployment_records(db, row[0], limit=HISTORY_LIMIT)}
                 else:
@@ -378,10 +442,30 @@ def serve(path, host, port, portal_password=None):
             self.end_headers()
             self.wfile.write(body)
 
-        def portal_authorized(self):
+        def log_request(self, code="-", size="-"):
+            route = urlsplit(self.path).path
+            self.log_message('"%s %s" %s %s', self.command, route, str(code), str(size))
+
+        def portal_account(self):
+            if google_signin:
+                session = portal_auth.read_cookie(self.headers, portal_auth.SESSION_COOKIE)
+                if session:
+                    with closing(connect(path)) as db:
+                        row = db.execute(
+                            "SELECT subject FROM portal_sessions WHERE token_hash = ? AND expires_at > ?",
+                            (token_hash(session), int(time.time())),
+                        ).fetchone()
+                    if row:
+                        return portal_auth.PortalAccount(row[0], token_hash("csrf:" + session))
+                if self.command == "GET":
+                    login = (portal_files / "login.html").read_bytes()
+                    self.send_body(200, "text/html; charset=utf-8", login)
+                else:
+                    self.redirect("/portal")
+                return None
             if portal_password is None:
                 self.send_error(404)
-                return False
+                return None
             scheme, _, credential = self.headers.get("Authorization", "").partition(" ")
             if scheme.lower() == "basic":
                 try:
@@ -389,80 +473,191 @@ def serve(path, host, port, portal_password=None):
                 except (binascii.Error, ValueError):
                     decoded = b""
                 if hmac.compare_digest(decoded, expected_login):
-                    return True
+                    return portal_auth.PortalAccount(None, csrf)
             self.send_response(401)
             self.send_header("WWW-Authenticate", 'Basic realm="VibeDash", charset="UTF-8"')
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", "0")
             self.end_headers()
-            return False
+            return None
 
-        def portal_submit(self):
-            if not self.portal_authorized():
-                return
+        def redirect(self, location, *cookies):
+            self.send_response(303)
+            self.send_header("Location", location)
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Content-Length", "0")
+            for cookie in cookies:
+                self.send_header("Set-Cookie", cookie)
+            self.end_headers()
+
+        def portal_form(self):
             if (self.headers.get("Transfer-Encoding") or
                     self.headers.get_content_type() != "application/x-www-form-urlencoded"):
+                raise ValueError
+            length = int(self.headers.get("Content-Length", "0"))
+            if not 0 < length <= 8192:
+                raise ValueError
+            fields = parse_qs(self.rfile.read(length).decode("ascii"),
+                              strict_parsing=True, max_num_fields=5, keep_blank_values=True)
+            if any(len(values) != 1 for values in fields.values()):
+                raise ValueError
+            return {key: values[0] for key, values in fields.items()}
+
+        def start_google_signin(self):
+            try:
+                form = self.portal_form()
+            except ValueError:
                 self.send_error(400)
+                return
+            pairing_code = form.get("code", "").strip().upper()
+            if not re.fullmatch(r"[0-9A-F]{8}", pairing_code):
+                pairing_code = None
+            with closing(connect(path)) as db, db:
+                pending = portal_auth.start_signin(db, pairing_code, int(time.time()))
+            if pending is None:
+                self.send_error(429, "Too many pending sign-ins. Try again shortly.")
+                return
+            state, verifier = pending
+            self.redirect(google_signin.authorization_url(state, verifier),
+                          portal_auth.cookie_header(portal_auth.SIGNIN_COOKIE, state, portal_auth.SIGNIN_SECONDS))
+
+        def finish_google_signin(self):
+            try:
+                params = parse_qs(urlsplit(self.path).query, max_num_fields=12)
+            except ValueError:
+                self.send_error(400)
+                return
+            states, codes = params.get("state", []), params.get("code", [])
+            cookie_state = portal_auth.read_cookie(self.headers, portal_auth.SIGNIN_COOKIE)
+            if len(states) != 1 or len(codes) != 1 or states[0] != cookie_state or len(codes[0]) > 2048:
+                self.send_error(400, "Sign-in could not be verified. Start again at /portal.")
+                return
+            with closing(connect(path)) as db, db:
+                sign_in = portal_auth.consume_signin(db, cookie_state, int(time.time()))
+            if not sign_in:
+                self.send_error(400, "Sign-in expired or was already used. Start again at /portal.")
+                return
+            verifier, pairing_code = sign_in
+            try:
+                subject = google_signin.subject_for_code(codes[0], verifier)
+            except (URLError, KeyError, TypeError, ValueError, TimeoutError):
+                self.send_error(502, "Google sign-in could not be completed. Start again at /portal.")
+                return
+
+            session = secrets.token_urlsafe(32)
+            old_session = portal_auth.read_cookie(self.headers, portal_auth.SESSION_COOKIE)
+            now = int(time.time())
+            with closing(connect(path)) as db, db:
+                db.execute("DELETE FROM portal_sessions WHERE expires_at <= ? OR token_hash = ?",
+                           (now, token_hash(old_session) if old_session else None))
+                db.execute("INSERT INTO portal_sessions VALUES (?, ?, ?)",
+                           (token_hash(session), subject, now + portal_auth.SESSION_SECONDS))
+            location = f"/portal#code={pairing_code}" if pairing_code else "/portal"
+            self.redirect(location, portal_auth.cookie_header(portal_auth.SIGNIN_COOKIE, "", 0),
+                          portal_auth.cookie_header(portal_auth.SESSION_COOKIE, session, portal_auth.SESSION_SECONDS))
+
+        def portal_submit(self):
+            account = self.portal_account()
+            if account is None:
                 return
             try:
-                length = int(self.headers.get("Content-Length", "0"))
-                if not 0 < length <= 8192:
-                    raise ValueError
-                fields = parse_qs(self.rfile.read(length).decode("ascii"),
-                                  strict_parsing=True, max_num_fields=5)
-                if any(len(values) != 1 for values in fields.values()):
-                    raise ValueError
-                form = {key: values[0] for key, values in fields.items()}
-            except (ValueError, UnicodeError):
+                form = self.portal_form()
+            except ValueError:
                 self.send_error(400)
                 return
-            if not hmac.compare_digest(form.get("csrf", "").encode("utf-8"), csrf.encode("ascii")):
+            if not hmac.compare_digest(form.get("csrf", "").encode("utf-8"), account.csrf.encode("ascii")):
                 self.send_error(403)
                 return
+            action = self.path.rsplit("/", 1)[1]
+            if action == "logout" and account.subject is not None:
+                session = portal_auth.read_cookie(self.headers, portal_auth.SESSION_COOKIE)
+                with closing(connect(path)) as db, db:
+                    db.execute("DELETE FROM portal_sessions WHERE token_hash = ?", (token_hash(session),))
+                self.redirect("/portal", portal_auth.cookie_header(portal_auth.SESSION_COOKIE, "", 0))
+                return
+
             device_id = form.get("device", "")
             try:
                 with closing(connect(path)) as db, db:
-                    if self.path == "/portal/claim":
-                        device_id = device_id.strip()
-                        if not 1 <= len(device_id) <= 60 or not device_id.isprintable():
+                    if action == "claim":
+                        name = device_id.strip()
+                        if not 1 <= len(name) <= 60 or not name.isprintable():
                             raise ValueError("Enter a device name between 1 and 60 characters.")
+                        device_id = name if account.subject is None else secrets.token_hex(16)
                         claim_device(db, form.get("code", "").strip(), device_id)
-                        message = f"{device_id} paired."
-                    elif self.path == "/portal/rollback":
-                        ids = [form.get(key) for key in ("id", "target_id", "current_id")]
-                        if not all(map(valid_deployment_id, ids)):
-                            raise ValueError("Reload the portal and choose a rollback target.")
-                        db.execute("BEGIN IMMEDIATE")
-                        restored = rollback_device(db, device_id, *ids)
-                        message = f"Rollback for {device_id}: {restored['status']}."
+                        if account.subject is not None:
+                            db.execute("INSERT INTO device_owners VALUES (?, ?, ?)",
+                                       (device_id, account.subject, name))
+                        message = f"{name} paired."
                     else:
-                        assign_device(db, device_id, app_url(form.get("url", "").strip()))
-                        message = f"Page assigned to {device_id}."
+                        db.execute("BEGIN IMMEDIATE")
+                        if account.subject is None:
+                            if action not in ("assign", "rollback"):
+                                raise ValueError("This action requires a customer account.")
+                            name = device_id
+                        else:
+                            owner = db.execute(
+                                "SELECT name FROM device_owners WHERE device_id = ? AND subject = ?",
+                                (device_id, account.subject),
+                            ).fetchone()
+                            if not owner:
+                                raise ValueError("Tablet not found in your account.")
+                            name = owner[0]
+                        if action == "rollback":
+                            ids = [form.get(key) for key in ("id", "target_id", "current_id")]
+                            if not all(map(valid_deployment_id, ids)):
+                                raise ValueError("Reload the portal and choose a rollback target.")
+                            restored = rollback_device(db, device_id, *ids)
+                            message = f"Rollback for {name}: {restored['status']}."
+                        elif action == "assign":
+                            assign_device(db, device_id, app_url(form.get("url", "").strip()))
+                            message = f"Page assigned to {name}."
+                        elif action == "grant":
+                            agent_token = issue_agent_token(db, device_id)
+                            message = f"Copy the agent token for {name} now. It is shown once: {agent_token}"
+                        elif action == "revoke":
+                            db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
+                            message = f"Agent access revoked for {name}."
+                        else:
+                            if form.get("confirm") != "yes":
+                                raise ValueError("Confirm that you want to unpair the tablet.")
+                            unpair_device(db, device_id)
+                            message = f"{name} unpaired."
             except (ValueError, argparse.ArgumentTypeError) as error:
-                self.portal_page(str(error), status=400)
+                self.portal_page(account, str(error), status=400)
                 return
-            self.portal_page(message)
+            self.portal_page(account, message)
 
-        def portal_page(self, message="", status=200):
+        def portal_page(self, account, message="", status=200):
+            csrf = account.csrf
             with closing(connect(path)) as db:
                 db.execute("BEGIN")
-                devices = db.execute("SELECT id, url FROM devices ORDER BY id").fetchall()
-                devices = [(device_id, url, deployment(db, device_id), previous_active_deployment(db, device_id))
-                           for device_id, url in devices]
+                if account.subject is None:
+                    devices = db.execute("SELECT id, url, id FROM devices ORDER BY id").fetchall()
+                else:
+                    devices = db.execute("""
+                        SELECT d.id, d.url, o.name FROM devices d
+                        JOIN device_owners o ON o.device_id = d.id
+                        WHERE o.subject = ? ORDER BY o.name
+                    """, (account.subject,)).fetchall()
+                devices = [(device_id, url, name, deployment(db, device_id), previous_active_deployment(db, device_id))
+                           for device_id, url, name in devices]
             cards = []
-            for device_id, url, current, previous in devices:
+            for device_id, url, name, current, previous in devices:
                 device = escape(device_id)
                 if current:
                     status_label = current["status"].capitalize()
                 else:
                     status_label = "Status unavailable" if url else "No page assigned"
+                device_fields = (f'<input type="hidden" name="csrf" value="{csrf}">'
+                                 f'<input type="hidden" name="device" value="{device}">')
                 cards.append(f"""
                     <article class="device-card">
-                      <h3>{device}</h3>
+                      <h3>{escape(name)}</h3>
                       <p>Deployment status: {status_label}</p>
                     <form method="post" action="/portal/assign" class="device">
-                      <input type="hidden" name="csrf" value="{csrf}">
-                      <input type="hidden" name="device" value="{device}">
+                      {device_fields}
                       <label>Page URL
                         <input type="url" name="url" value="{escape(url or '')}"
                                placeholder="https://…" required>
@@ -473,20 +668,39 @@ def serve(path, host, port, portal_password=None):
                     target_id, target_url = previous
                     cards.append(f"""
                         <form method="post" action="/portal/rollback">
-                          <input type="hidden" name="csrf" value="{csrf}">
-                          <input type="hidden" name="device" value="{device}">
+                          {device_fields}
                           <input type="hidden" name="id" value="{secrets.token_hex(16)}">
                           <input type="hidden" name="target_id" value="{target_id}">
                           <input type="hidden" name="current_id" value="{current['id']}">
                           <p>Previously confirmed page: <code>{escape(target_url)}</code></p>
                           <button type="submit">Restore previous page</button>
                         </form>""")
+                if account.subject is not None:
+                    cards.append(f"""
+                        <details><summary>Device access</summary>
+                          <form method="post" action="/portal/grant">
+                            {device_fields}<button>Create agent token</button>
+                          </form>
+                          <form method="post" action="/portal/revoke">
+                            {device_fields}<button>Revoke all agent tokens</button>
+                          </form>
+                          <form method="post" action="/portal/unpair">
+                            {device_fields}
+                            <label class="confirmation"><input type="checkbox" name="confirm" value="yes" required>
+                              Remove this tablet, its assignment history, and its agent tokens
+                            </label>
+                            <button>Unpair tablet</button>
+                          </form>
+                        </details>""")
                 cards.append("</article>")
             template = Template((portal_files / "index.html").read_text(encoding="utf-8"))
+            logout = (f'<form method="post" action="/portal/logout"><input type="hidden" name="csrf" value="{csrf}">'
+                      '<button>Sign out</button></form>' if account.subject is not None else "")
             page = template.substitute(
                 csrf=csrf,
                 message=f'<p role="status" class="notice">{escape(message)}</p>' if message else "",
                 devices="".join(cards) or "<p>No tablets paired yet.</p>",
+                logout=logout,
             )
             self.send_body(status, "text/html; charset=utf-8", page.encode("utf-8"))
 
@@ -536,10 +750,10 @@ def main():
                 parser.error(str(error))
         elif args.command == "grant-agent":
             db.execute("BEGIN IMMEDIATE")
-            if not db.execute("SELECT 1 FROM devices WHERE id = ?", (args.device_id,)).fetchone():
-                parser.error("Unknown device.")
-            token = secrets.token_urlsafe(32)
-            db.execute("INSERT INTO agent_credentials VALUES (?, ?)", (token_hash(token), args.device_id))
+            try:
+                token = issue_agent_token(db, args.device_id)
+            except ValueError as error:
+                parser.error(str(error))
         elif args.command == "revoke-agents":
             db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (args.device_id,))
 
@@ -549,7 +763,16 @@ def main():
         password = os.environ.get("VIBEDASH_PORTAL_PASSWORD")
         if password is not None and len(password) < 16:
             parser.error("Use a portal password of at least 16 characters.")
-        serve(args.db, args.host, args.port, password)
+        oidc_settings = tuple(os.environ.get(key, "") for key in (
+            "VIBEDASH_GOOGLE_CLIENT_ID", "VIBEDASH_GOOGLE_CLIENT_SECRET", "VIBEDASH_PUBLIC_ORIGIN",
+        ))
+        try:
+            google_signin = portal_auth.GoogleSignIn(*oidc_settings) if any(oidc_settings) else None
+            if password is not None and google_signin is not None:
+                parser.error("Configure either the bench operator or customer accounts.")
+        except ValueError as error:
+            parser.error(str(error))
+        serve(args.db, args.host, args.port, password, google_signin)
 
 
 if __name__ == "__main__":

@@ -7,6 +7,7 @@
     <string name="invalid_config">The VibeDash device configuration is invalid.</string>
     <string name="connecting_to_registry">Connecting to the VibeDash registry…</string>
     <string name="registry_unavailable">Unable to reach the VibeDash registry. Retrying…</string>
+    <string name="device_unpaired">This tablet was removed from VibeDash. Contact your operator to pair it again.</string>
     <string name="pairing_code">Scan to pair, or enter code %1$s</string>
     <string name="pairing_qr">QR code for the VibeDash pairing portal</string>
 </resources>

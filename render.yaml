@@ -1,0 +1,19 @@
+services:
+  - type: web
+    name: vibedash-registry
+    runtime: python
+    plan: starter
+    buildCommand: python3 -m compileall -q control_plane
+    startCommand: python3 control_plane/registry.py --db /var/data/vibedash.sqlite3 serve --host 0.0.0.0 --port "$PORT"
+    healthCheckPath: /health
+    disk:
+      name: registry-data
+      mountPath: /var/data
+      sizeGB: 1
+    envVars:
+      - key: VIBEDASH_PUBLIC_ORIGIN
+        sync: false
+      - key: VIBEDASH_GOOGLE_CLIENT_ID
+        sync: false
+      - key: VIBEDASH_GOOGLE_CLIENT_SECRET
+        sync: false

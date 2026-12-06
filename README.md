@@ -51,13 +51,24 @@ When a page is already visible, Android keeps it on screen and interactive while
 
 For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` and use `claim YOUR_CODE kitchen` and `assign kitchen https://en.m.wikipedia.org/wiki/Calendar` with `registry.py`.
 
+## Customer pilot setup
+
+Use a single HTTPS registry instance with a persistent disk. The [Render Blueprint](render.yaml) is one deployment option. It uses a paid single-instance web service and stores SQLite under `/var/data`. Keep the Vercel site for the public guide and health probe.
+
+1. Choose the registry’s public HTTPS origin. Create a Google OAuth web client and register its exact callback URL as `https://<registry-host>/portal/callback`.
+2. Set `VIBEDASH_PUBLIC_ORIGIN`, `VIBEDASH_GOOGLE_CLIENT_ID`, and `VIBEDASH_GOOGLE_CLIENT_SECRET` on the registry. Leave `VIBEDASH_PORTAL_PASSWORD` unset for customer accounts. Keep the OAuth secret in the host’s environment settings.
+3. Build the tablet app with its registry origin. For a local test build, use `gradle :app:assembleDebug -PvibedashRegistryOrigin=https://<registry-host>`. Use that same Gradle property when building the signed release bundle for distribution.
+4. Open VibeDash on a fresh install. Scan its QR code on a phone, sign in with Google, name the tablet, and assign a page. Each Google account sees its own tablets. Under **Device access**, the owner can issue or revoke agent tokens or unpair the device.
+
+Unpairing permanently invalidates the old tablet credential and removes the tablet’s assignments and agent tokens. When the app next reaches the registry, it clears the old assignment and generates a fresh pairing identity. The bench operator mode and manually provisioned debug builds remain available for development.
+
 ## Deploy from an agent
 
 The Vercel deployment exposes a public `GET /health` probe for checking whether a cloud agent can reach the site. The bench registry serves the device and deployment API.
 
 For cloud agent tests, set `VIBEDASH_AGENT_UPSTREAM` in the Vercel project to the HTTPS origin of an agent-only registry gateway. Redeploy after setting it. Vercel forwards the bearer token on agent API requests. Keep the tablet and portal routes private. Without this setting, the relay returns HTTP 503.
 
-Grant the agent a token for the tablet it can deploy to. The command prints the token once. Pass it to the agent through a secret configuration value.
+Grant the agent a token for the tablet it can deploy to. A customer account can do this under **Device access** in the portal. For a bench registry, the following command prints the token once. Pass the token to the agent through a secret configuration value.
 
 ```sh
 python3 control_plane/registry.py grant-agent kitchen

@@ -17,6 +17,8 @@
     h3 { font-size: 1.05rem; overflow-wrap: anywhere; }
     .device-card { display: grid; gap: .65rem; }
     .device-card code { overflow-wrap: anywhere; }
+    .confirmation { display: flex; align-items: center; }
+    .confirmation input { width: auto; }
     section { display: grid; gap: .85rem; margin-top: 1.5rem; }
     form { display: grid; gap: .9rem; border: 1px solid #d8ded3; padding: 1rem; background: #fff; border-radius: .75rem; }
     label { display: grid; gap: .3rem; min-width: 0; font-weight: 600; }
@@ -36,6 +38,7 @@
     <header>VibeDash</header>
     <h1>Devices</h1>
     $message
+    $logout
     <section aria-labelledby="pair-heading">
       <h2 id="pair-heading">Pair a tablet</h2>
       <form method="post" action="/portal/claim" class="claim">

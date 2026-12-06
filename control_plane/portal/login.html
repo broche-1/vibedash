@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sign in · VibeDash</title>
+  <script src="/portal/pair.js" defer></script>
+  <style>
+    body { margin: 0; background: #f7f6ef; color: #202c26; font: 16px/1.5 system-ui, sans-serif; }
+    main { max-width: 30rem; margin: 10vh auto 0; padding: 1.5rem; }
+    button { min-height: 2.75rem; padding: .5rem 1rem; font: inherit; border-radius: .45rem; border: 1px solid #21543f; background: #21543f; color: white; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>Sign in to VibeDash</h1>
+    <p>Use your Google account to claim and manage your tablets.</p>
+    <form method="post" action="/portal/login">
+      <input id="code" name="code" type="hidden">
+      <button>Continue with Google</button>
+    </form>
+  </main>
+</body>
+</html>

@@ -21,14 +21,23 @@ internal class DeviceRegistry private constructor(
     sealed interface State {
         data class Pairing(val code: String) : State
         data class Assigned(val url: Uri?, val deploymentId: String?) : State
+        data object Unpaired : State
     }
 
     data class Report(val id: String, val status: String)
 
+    private class UnpairedDevice : IllegalStateException()
+
     fun pairingLink(code: String): String =
         base.resolve("/portal#code=$code").toString()
 
-    fun fetchState(): State {
+    fun fetchState(): State = try {
+        readState()
+    } catch (_: UnpairedDevice) {
+        State.Unpaired
+    }
+
+    private fun readState(): State {
         val assignment = request("/v1/device/assignment")
         if (assignment == null) {
             check(canPair)
@@ -72,6 +81,7 @@ internal class DeviceRegistry private constructor(
             }
             val status = connection.responseCode
             if (status == 401) return null
+            if (status == 410) throw UnpairedDevice()
             // A new assignment may have superseded an in-flight report.
             if (status == 409 && path == "/v1/device/report") return JSONObject()
             check(status == 200 || status == 201)
@@ -91,25 +101,34 @@ internal class DeviceRegistry private constructor(
         }
     }
 
+    fun renewIdentity(context: Context): DeviceRegistry? =
+        if (canPair) withLocalIdentity(context, base, renew = true) else null
+
     companion object {
-        fun fromFile(context: Context): DeviceRegistry? {
+        fun fromConfiguration(context: Context): DeviceRegistry? {
             val file = context.filesDir.resolve("device.json")
-            if (!file.exists()) return null
-            val config = JSONObject(file.readText())
-            val base = URI(config.getString("registry"))
+            val config = if (file.exists()) JSONObject(file.readText()) else null
+            val origin = config?.getString("registry") ?: BuildConfig.REGISTRY_ORIGIN
+            if (origin.isEmpty()) return null
+            val base = URI(origin)
             require(
                 base.scheme == "https" && base.host != null && base.userInfo == null &&
                     base.query == null && base.fragment == null && base.path in listOf("", "/")
             )
-            if (config.has("token")) {
+            if (config?.has("token") == true) {
                 val token = config.getString("token")
                 require(token.matches(Regex("[A-Za-z0-9_-]{43}")))
                 return DeviceRegistry(base, token, canPair = false)
             }
+            return withLocalIdentity(context, base, renew = false)
+        }
+
+        private fun withLocalIdentity(context: Context, base: URI, renew: Boolean): DeviceRegistry {
             val prefs = context.getSharedPreferences("device_identity", Context.MODE_PRIVATE)
             val key = base.resolve("/v1/device/pairing").toString()
-            val token = prefs.getString(key, null) ?: synchronized(DeviceRegistry::class.java) {
-                prefs.getString(key, null) ?: run {
+            val token = synchronized(DeviceRegistry::class.java) {
+                val existing = if (renew) null else prefs.getString(key, null)
+                existing ?: run {
                     val bytes = ByteArray(32)
                     SecureRandom().nextBytes(bytes)
                     val generated = Base64.encodeToString(bytes, Base64.URL_SAFE or Base64.NO_WRAP or Base64.NO_PADDING)
