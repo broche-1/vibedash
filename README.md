@@ -49,6 +49,8 @@ For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` an
 
 ## Deploy from an agent
 
+The Vercel deployment exposes a public `GET /health` probe for checking whether a cloud agent can reach the site. The bench registry serves the device and deployment API.
+
 Grant the agent a token for the tablet it can deploy to. The command prints the token once. Pass it to the agent through a secret configuration value.
 
 ```sh
