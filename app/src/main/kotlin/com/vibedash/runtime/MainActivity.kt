@@ -7,6 +7,7 @@ import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -19,6 +20,7 @@ import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
@@ -30,10 +32,18 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : Activity() {
-    private var webView: WebView? = null
-    private var errorMessage: Int? = null
-    private var pageUrl: Uri? = null
-    private var deploymentId: String? = null
+    private class Page(
+        val view: WebView,
+        val assignment: DeviceRegistry.State.Assigned,
+        val restoring: Boolean,
+    ) {
+        var timeout: Runnable? = null
+    }
+
+    private lateinit var screen: FrameLayout
+    private var displayedPage: Page? = null
+    private var loadingPage: Page? = null
+    private var statusView: View? = null
     private val pendingReport = AtomicReference<DeviceRegistry.Report?>()
     private var registry: DeviceRegistry? = null
     private val pollExecutor = Executors.newSingleThreadScheduledExecutor()
@@ -45,6 +55,9 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        screen = FrameLayout(this)
+        setContentView(screen)
+
         val config = runCatching { DeviceRegistry.fromFile(this) }
         if (config.isFailure) {
             showStatus(R.string.invalid_config)
@@ -63,10 +76,11 @@ class MainActivity : Activity() {
             return
         }
 
-        pageUrl = initialUrl
-        val previousState = savedInstanceState?.takeIf { it.getString("pageUrl") == initialUrl.toString() }
-        val previousError = previousState?.getInt("errorMessage")?.takeIf { it != 0 }
-        if (previousError != null) showError(previousError) else openPage(initialUrl, previousState)
+        val id = device?.let { assignments.getString("${it.cacheKey}:deployment", null) }
+        val previousState = savedInstanceState?.takeIf {
+            it.getString("pageUrl") == initialUrl.toString() && it.getString("pageId") == id
+        }
+        openPage(DeviceRegistry.State.Assigned(initialUrl, id), restoring = device != null, savedState = previousState)
     }
 
     override fun onStart() {
@@ -87,17 +101,21 @@ class MainActivity : Activity() {
                         lastDeviceState = state
                         when (state) {
                             is DeviceRegistry.State.Pairing -> {
-                                assignments.edit().remove(device.cacheKey).apply()
-                                pageUrl = null
-                                deploymentId = null
-                                destroyWebView()
+                                clearAssignment(device)
                                 showPairing(device, state.code)
                             }
-                            is DeviceRegistry.State.Assigned -> showAssignment(device, state)
+                            is DeviceRegistry.State.Assigned -> {
+                                if (state.url == null) {
+                                    clearAssignment(device)
+                                    showStatus(R.string.waiting_for_assignment)
+                                } else {
+                                    loadDesired()
+                                }
+                            }
                         }
                     }
                 }.onFailure {
-                    if (pageUrl == null && lastDeviceState == null) {
+                    if (displayedPage == null && loadingPage == null && lastDeviceState == null) {
                         showStatus(R.string.registry_unavailable)
                     }
                 }
@@ -105,18 +123,26 @@ class MainActivity : Activity() {
         }, 0, 15, TimeUnit.SECONDS)
     }
 
-    private fun showAssignment(device: DeviceRegistry, assignment: DeviceRegistry.State.Assigned) {
-        val url = assignment.url
-        assignments.edit().putString(device.cacheKey, url?.toString()).apply()
-        val changed = pageUrl != url || deploymentId != assignment.deploymentId
-        pageUrl = url
-        deploymentId = assignment.deploymentId
-        if (url == null) {
-            destroyWebView()
-            showStatus(R.string.waiting_for_assignment)
-        } else if (changed) {
-            openPage(url)
+    private fun loadDesired() {
+        val assignment = lastDeviceState as? DeviceRegistry.State.Assigned ?: return
+        if (assignment.url == null || loadingPage?.restoring == true ||
+            loadingPage?.assignment == assignment
+        ) return
+
+        if (displayedPage?.assignment == assignment) {
+            discardLoadingPage()
+        } else {
+            openPage(assignment)
         }
+    }
+
+    private fun clearAssignment(device: DeviceRegistry) {
+        assignments.edit().remove(device.cacheKey).remove("${device.cacheKey}:deployment").apply()
+        pendingReport.set(null)
+        discardLoadingPage()
+        val previous = displayedPage
+        displayedPage = null
+        previous?.let(::dispose)
     }
 
     override fun onStop() {
@@ -138,33 +164,36 @@ class MainActivity : Activity() {
 
     override fun onSaveInstanceState(outState: Bundle) {
         super.onSaveInstanceState(outState)
-        pageUrl?.let { outState.putString("pageUrl", it.toString()) }
-        webView?.saveState(outState)
-        errorMessage?.let { outState.putInt("errorMessage", it) }
+        displayedPage?.let {
+            outState.putString("pageUrl", it.assignment.url.toString())
+            outState.putString("pageId", it.assignment.deploymentId)
+            it.view.saveState(outState)
+        }
     }
 
     override fun onDestroy() {
         pollExecutor.shutdownNow()
-        destroyWebView()
+        discardLoadingPage()
+        val previous = displayedPage
+        displayedPage = null
+        previous?.let(::dispose)
         super.onDestroy()
     }
 
     @SuppressLint("SetJavaScriptEnabled")
-    private fun openPage(target: Uri, savedState: Bundle? = null) {
-        destroyWebView()
-        errorMessage = null
+    private fun openPage(
+        assignment: DeviceRegistry.State.Assigned,
+        restoring: Boolean = false,
+        savedState: Bundle? = null,
+    ) {
+        val target = requireNotNull(assignment.url)
+        discardLoadingPage()
         val view = WebView(this)
-        webView = view
-        val id = deploymentId
-        var visible = false
-
-        fun fail(message: Int) {
-            if (webView === view) {
-                id?.let { pendingReport.set(DeviceRegistry.Report(it, "failed")) }
-                showError(message)
-            }
-        }
-
+        val page = Page(view, assignment, restoring)
+        loadingPage = page
+        view.setBackgroundColor(Color.WHITE)
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        view.isFocusable = false
         view.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -172,36 +201,29 @@ class MainActivity : Activity() {
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
         }
+
+        fun matchesOrigin(url: Uri): Boolean =
+            url.scheme == "https" && url.host == target.host && (url.port == -1 || url.port == 443)
+
         view.webViewClient = object : WebViewClient() {
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (id == null || visible || webView !== view) return
-                val page = Uri.parse(url)
-                if (page.scheme != "https" || page.host != target.host ||
-                    (page.port != -1 && page.port != 443)
-                ) return
+                if (loadingPage !== page || !matchesOrigin(Uri.parse(url))) return
                 view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
-                        if (webView === view && !visible) {
-                            visible = true
-                            pendingReport.set(DeviceRegistry.Report(id, "active"))
-                        }
+                        if (loadingPage === page) revealPage(page)
                     }
                 })
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                val url = request.url
-                return request.isForMainFrame &&
-                    (url.scheme != "https" || url.host != target.host ||
-                        (url.port != -1 && url.port != 443))
-            }
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
+                request.isForMainFrame && !matchesOrigin(request.url)
 
             override fun onReceivedError(
                 view: WebView,
                 request: WebResourceRequest,
                 error: WebResourceError,
             ) {
-                if (request.isForMainFrame) fail(R.string.load_failed)
+                if (request.isForMainFrame) failPage(page, R.string.load_failed)
             }
 
             override fun onReceivedHttpError(
@@ -209,27 +231,66 @@ class MainActivity : Activity() {
                 request: WebResourceRequest,
                 errorResponse: WebResourceResponse,
             ) {
-                if (request.isForMainFrame) fail(R.string.load_failed)
+                if (request.isForMainFrame) failPage(page, R.string.load_failed)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                fail(R.string.renderer_exited)
+                failPage(page, R.string.renderer_exited)
                 return true
             }
         }
-        setContentView(view)
+
+        // Keep the candidate attached and drawing under the current page until it is ready.
+        screen.addView(view, 0, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+        val timeout = Runnable { if (loadingPage === page) failPage(page, R.string.load_failed) }
+        page.timeout = timeout
+        view.postDelayed(timeout, 25_000)
         if (savedState == null || view.restoreState(savedState) == null) {
             view.loadUrl(target.toString())
         }
-        if (id != null) {
-            view.postDelayed({ if (!visible) fail(R.string.load_failed) }, 25_000)
-        }
     }
 
-    private fun showError(message: Int) {
-        destroyWebView()
-        errorMessage = message
-        showStatus(message, pageUrl)
+    private fun revealPage(page: Page) {
+        page.timeout?.let { page.view.removeCallbacks(it) }
+        page.timeout = null
+        loadingPage = null
+        val previous = displayedPage
+        displayedPage = page
+        previous?.let(::dispose)
+        statusView?.let(screen::removeView)
+        statusView = null
+        page.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
+        page.view.isFocusableInTouchMode = true
+        registry?.let { device ->
+            assignments.edit()
+                .putString(device.cacheKey, page.assignment.url.toString())
+                .putString("${device.cacheKey}:deployment", page.assignment.deploymentId)
+                .apply()
+        }
+        report(page, "active")
+        if (page.restoring) loadDesired()
+    }
+
+    private fun failPage(page: Page, message: Int) {
+        if (loadingPage !== page && displayedPage !== page) return
+        if (loadingPage === page) loadingPage = null
+        if (displayedPage === page) displayedPage = null
+        dispose(page)
+        report(page, "failed")
+        if (displayedPage == null) {
+            showStatus(message, retry = page.assignment.takeIf { loadingPage == null })
+        }
+        if (page.restoring && lastDeviceState != page.assignment) loadDesired()
+    }
+
+    private fun report(page: Page, status: String) {
+        val id = page.assignment.deploymentId ?: return
+        val desired = lastDeviceState
+        if (desired == null || desired == page.assignment) {
+            pendingReport.set(DeviceRegistry.Report(id, status))
+        }
     }
 
     private fun showPairing(device: DeviceRegistry, code: String) {
@@ -238,13 +299,14 @@ class MainActivity : Activity() {
 
     private fun showStatus(
         message: Int,
-        retryUrl: Uri? = null,
+        retry: DeviceRegistry.State.Assigned? = null,
         code: String? = null,
         pairingLink: String? = null,
     ) {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
+            setBackgroundColor(Color.DKGRAY)
             val padding = (24 * resources.displayMetrics.density).toInt()
             setPadding(padding, padding, padding, padding)
             addView(TextView(context).apply {
@@ -262,21 +324,30 @@ class MainActivity : Activity() {
                     setImageBitmap(Bitmap.createBitmap(pixels, qr.width, qr.height, Bitmap.Config.ARGB_8888))
                 }, LinearLayout.LayoutParams(size, size).apply { topMargin = padding / 2 })
             }
-            if (retryUrl != null) {
+            if (retry != null) {
                 addView(Button(context).apply {
                     setText(R.string.retry)
-                    setOnClickListener { openPage(retryUrl) }
+                    setOnClickListener { openPage(retry) }
                 })
             }
         }
-        setContentView(content)
+        statusView?.let(screen::removeView)
+        statusView = content
+        screen.addView(content, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
     }
 
-    private fun destroyWebView() {
-        val view = webView ?: return
-        webView = null
-        (view.parent as? ViewGroup)?.removeView(view)
-        view.destroy()
+    private fun discardLoadingPage() {
+        val page = loadingPage ?: return
+        loadingPage = null
+        dispose(page)
+    }
+
+    private fun dispose(page: Page) {
+        page.timeout?.let { page.view.removeCallbacks(it) }
+        screen.removeView(page.view)
+        page.view.destroy()
     }
 
     private companion object {
