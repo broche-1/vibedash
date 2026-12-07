@@ -407,18 +407,24 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     or re.fullmatch(r"/v1/agent/deployments/[a-f0-9]{32}", self.path)):
                 self.agent_request()
                 return
-            if google_signin and urlsplit(self.path).path == "/portal/starters":
+            route = urlsplit(self.path).path
+            if google_signin and route == "/portal/starters":
                 self.dashboard_starters()
                 return
-            if self.path in ("/portal", "/portal/pair.js", "/portal/starters.js"):
-                script = self.path in ("/portal/pair.js", "/portal/starters.js")
-                if script and (google_signin or portal_password is not None):
-                    self.send_body(200, "text/javascript; charset=utf-8",
-                                   (portal_files / self.path.rsplit("/", 1)[1]).read_bytes())
-                else:
-                    account = self.portal_account()
-                    if account is not None:
-                        self.portal_page(account)
+            if google_signin and route == "/portal/preview":
+                self.dashboard_preview()
+                return
+            assets = {"/portal/pair.js": "text/javascript", "/portal/starters.js": "text/javascript",
+                      "/portal/home.css": "text/css"}
+            if route in assets and (google_signin or portal_password is not None):
+                body = (portal_files / route.rsplit("/", 1)[1]).read_bytes()
+                self.send_body(200, f"{assets[route]}; charset=utf-8", body)
+                return
+            if route == "/portal":
+                account = self.portal_account()
+                if account is not None:
+                    add_tablet = parse_qs(urlsplit(self.path).query).get("add") == ["1"]
+                    self.portal_page(account, add_tablet=add_tablet)
                 return
             if self.path != "/v1/device/assignment":
                 self.send_error(404)
@@ -638,7 +644,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         def send_json(self, status, payload):
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
 
-        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False):
+        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
@@ -647,10 +653,14 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_header("Referrer-Policy", "no-referrer")
             form_action = "'self' https://accounts.google.com" if google_login else "'self'"
             policy = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; "
-            if dashboard:
+            if preview:
+                policy = ("sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+                          "form-action 'none'; frame-ancestors 'self'; base-uri 'none';")
+            elif dashboard:
                 policy += "img-src data:; form-action 'none';"
             else:
-                policy += f"script-src 'self'; form-action {form_action};"
+                policy = policy.replace("style-src 'unsafe-inline'", "style-src 'self' 'unsafe-inline'")
+                policy += f"script-src 'self'; frame-src 'self'; form-action {form_action};"
             self.send_header("Content-Security-Policy", policy)
             self.end_headers()
             self.wfile.write(body)
@@ -718,12 +728,52 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 raise ValueError
             return {key: values[0] for key, values in fields.items()}
 
-        def starter_page(self, device, heading, assistant, launch=""):
+        def managed_release_id(self, url):
+            if not google_signin or not url:
+                return None
+            prefix = google_signin.origin.rstrip("/") + DASHBOARD_PATH
+            return url[len(prefix):] if url.startswith(prefix) and valid_deployment_id(url[len(prefix):]) else None
+
+        def dashboard_preview(self):
+            account = self.portal_account()
+            if account is None:
+                return
+            query = parse_qs(urlsplit(self.path).query)
+            device_id = query.get("device", [""])[0]
+            release = query.get("release", [""])[0]
+            with closing(connect(path)) as db:
+                row = db.execute("""
+                    SELECT d.url FROM deployments d
+                    JOIN device_owners o ON o.device_id = d.device_id
+                    JOIN device_heartbeats h ON h.device_id = d.device_id AND h.displayed_id = d.id
+                    WHERE o.subject = ? AND d.device_id = ? AND d.id = ?
+                """, (account.subject, device_id, release)).fetchone()
+                identifier = self.managed_release_id(row[0]) if row else None
+                content = db.execute("SELECT html FROM dashboard_releases WHERE device_id = ? AND id = ?",
+                                     (device_id, identifier)).fetchone() if identifier else None
+            if content is None:
+                self.send_error(404)
+                return
+            self.send_body(200, "text/html; charset=utf-8", content[0].encode("utf-8"), preview=True)
+
+        def starter_cards(self, provider=None):
+            template = Template((portal_files / "starter-cards.html").read_text(encoding="utf-8"))
+            name = agent_connect.PROVIDERS[provider][0] if provider else "your assistant"
+            return template.substitute(assistant=escape(name), launch=self.assistant_launch(provider) if provider else "")
+
+        def starter_page(self, device, heading, provider=None):
             template = Template((portal_files / "connected.html").read_text(encoding="utf-8"))
-            page = template.substitute(
-                heading=escape(heading), device=escape(device), assistant=escape(assistant), launch=launch,
-            )
+            page = template.substitute(heading=escape(heading), device=escape(device), cards=self.starter_cards(provider))
             self.send_body(200, "text/html; charset=utf-8", page.encode("utf-8"))
+
+        def connected_provider(self, db, device_id):
+            row = db.execute("""
+                SELECT c.provider FROM assistant_connections c
+                JOIN agent_credentials a ON a.token_hash = c.credential_hash AND a.device_id = c.device_id
+                WHERE c.device_id = ? AND c.approved = 1
+                ORDER BY c.rowid DESC LIMIT 1
+            """, (device_id,)).fetchone()
+            return row[0] if row else None
 
         def dashboard_starters(self):
             account = self.portal_account()
@@ -736,18 +786,11 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     WHERE o.device_id = ? AND o.subject = ?
                       AND EXISTS (SELECT 1 FROM agent_credentials a WHERE a.device_id = o.device_id)
                 """, (device_id, account.subject)).fetchone()
-                if owner is None:
-                    self.send_error(404)
-                    return
-                provider = db.execute("""
-                    SELECT c.provider FROM assistant_connections c
-                    JOIN agent_credentials a ON a.token_hash = c.credential_hash AND a.device_id = c.device_id
-                    WHERE c.device_id = ? AND c.approved = 1
-                    ORDER BY c.rowid DESC LIMIT 1
-                """, (device_id,)).fetchone()
-            name = agent_connect.PROVIDERS[provider[0]][0] if provider else "your assistant"
-            launch = self.assistant_launch(provider[0]) if provider else ""
-            self.starter_page(owner[0], "Dashboard ideas", name, launch)
+                provider = self.connected_provider(db, device_id) if owner else None
+            if owner is None:
+                self.send_error(404)
+                return
+            self.starter_page(owner[0], "Dashboard ideas", provider)
 
         def assistant_launch(self, provider):
             name, _, launch = agent_connect.PROVIDERS[provider]
@@ -765,7 +808,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             name, instruction, _ = agent_connect.PROVIDERS[connection.provider]
             launch_link = self.assistant_launch(connection.provider)
             if connected:
-                self.starter_page(connection.device_name, f"{name} is connected", name, launch_link)
+                self.starter_page(connection.device_name, f"{name} is connected", connection.provider)
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
             prompt = "Please connect to my VibeDash screen using this setup link: " + share
@@ -932,7 +975,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             unpair_device(db, device_id)
                             message = f"{name} unpaired."
             except (ValueError, argparse.ArgumentTypeError) as error:
-                self.portal_page(account, str(error), status=400)
+                self.portal_page(account, str(error), status=400, add_tablet=action == "claim")
                 return
             if action == "assistant":
                 self.redirect(f"/portal/assistant/{identifier}")
@@ -940,7 +983,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             next_device = device_id if action == "claim" and account.subject is not None else None
             self.portal_page(account, message, next_device=next_device)
 
-        def portal_page(self, account, message="", status=200, next_device=None):
+        def portal_page(self, account, message="", status=200, next_device=None, add_tablet=False):
             csrf = account.csrf
             with closing(connect(path)) as db:
                 db.execute("BEGIN")
@@ -950,17 +993,18 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     devices = db.execute("""
                         SELECT d.id, d.url, o.name FROM devices d
                         JOIN device_owners o ON o.device_id = d.id
-                        WHERE o.subject = ? ORDER BY o.name
+                        WHERE o.subject = ? ORDER BY o.rowid DESC
                     """, (account.subject,)).fetchall()
                 now = int(time.time())
                 devices = [(device_id, url, name, deployment(db, device_id), previous_active_deployment(db, device_id),
                             device_health(db, device_id, now), agent_connect.pending_id(db, device_id, now),
-                            bool(db.execute("SELECT 1 FROM agent_credentials WHERE device_id = ?", (device_id,)).fetchone()))
+                            bool(db.execute("SELECT 1 FROM agent_credentials WHERE device_id = ?", (device_id,)).fetchone()),
+                            self.connected_provider(db, device_id) if account.subject is not None else None)
                            for device_id, url, name in devices]
             if next_device:
                 devices.sort(key=lambda device: device[0] != next_device)
             cards = []
-            for device_id, url, name, current, previous, health, pending_link, has_agent in devices:
+            for index, (device_id, url, name, current, previous, health, pending_link, has_agent, provider) in enumerate(devices):
                 device = escape(device_id)
                 if current:
                     status_label = current["status"].capitalize()
@@ -976,30 +1020,56 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 reported = health["displayed"]
                 display = (f'<p>Last reported on screen: <code>{escape(reported["url"])}</code></p>'
                            if reported else "<p>No displayed release reported.</p>")
+                title_tag = "h1" if index == 0 else "h2"
                 cards.append(f"""
-                    <article class="device-card">
-                      <h3>{escape(name)}</h3>""")
+                    <article class="device-card" data-tablet="{escape(name)}">
+                      <header class="device-header">
+                        <{title_tag}>{escape(name)}</{title_tag}>
+                        <span class="pill">{health['status'].capitalize()}</span>
+                        <p class="muted">Deployment status: {status_label}</p>
+                      </header>""")
+                if reported and self.managed_release_id(reported["url"]) and account.subject is not None:
+                    preview_query = escape(urlencode({"device": device_id, "release": reported["id"]}))
+                    caption = "On screen" if health["status"] == "online" else "Last reported on screen"
+                    cards.append(f"""
+                      <figure class="preview">
+                        <div class="preview-window"><iframe sandbox title="Preview of {escape(name)}"
+                             src="/portal/preview?{preview_query}" tabindex="-1"></iframe></div>
+                        <figcaption>{caption} · Dashboard preview</figcaption>
+                      </figure>""")
+                elif reported:
+                    cards.append('<p class="muted">An external page was last reported on screen.</p>')
+
+                picker = ""
                 if account.subject is not None:
                     choices = "".join(f'<button name="provider" value="{key}">{escape(label)}</button>'
                                       for key, (label, _, _) in agent_connect.PROVIDERS.items())
                     resume = (f'<a href="/portal/assistant/{pending_link}">Continue assistant setup</a>'
                               if pending_link else "")
-                    if has_agent:
-                        starter_query = urlencode({"device": device_id})
-                        cards.append(f'<p><a href="/portal/starters?{starter_query}">Dashboard ideas</a></p>')
-                    prompt = "Connect another assistant" if has_agent else "Choose your assistant"
-                    cards.append(f"""
+                    prompt = "Connect another assistant" if has_agent else "Connect your assistant"
+                    picker = f"""
                         <form method="post" action="/portal/assistant" class="assistant-picker">
                           {device_fields}
-                          <h4>{prompt}</h4>
-                          <p>Give your assistant permission to choose what shows on this tablet.</p>
+                          <h3>{prompt}</h3>
+                          <p>Choose the assistant you want to send dashboards to this tablet.</p>
                           {resume}
                           <div class="assistant-choices">{choices}</div>
-                        </form>""")
+                        </form>"""
+                    if not has_agent:
+                        cards.append(picker)
+                        picker = ""
+                    elif not reported:
+                        cards.append("<h3>Choose your first dashboard</h3>")
+                        cards.append(self.starter_cards(provider))
+                    else:
+                        starter_query = urlencode({"device": device_id})
+                        cards.append(f'<p><a href="/portal/starters?{starter_query}">Dashboard ideas</a></p>')
                 cards.append(f"""
+                    <details class="settings"><summary>Tablet settings</summary>
+                    <div class="settings-content">
                       <p>Tablet: {health['status'].capitalize()}{last_seen}</p>
-                      <p>Deployment status: {status_label}</p>
                       {display}
+                      {picker}
                     <form method="post" action="/portal/assign" class="device">
                       {device_fields}
                       <label>Page URL
@@ -1036,16 +1106,22 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             <button>Unpair tablet</button>
                           </form>
                         </details>""")
-                cards.append("</article>")
+                cards.append("</div></details></article>")
             template = Template((portal_files / "index.html").read_text(encoding="utf-8"))
             logout = (f'<form method="post" action="/portal/logout"><input type="hidden" name="csrf" value="{csrf}">'
                       '<button>Sign out</button></form>' if account.subject is not None else "")
+            add_link = '<a href="/portal?add=1">Add a tablet</a>' if devices else ""
+            menu = (f'<details class="menu"><summary>Menu</summary><nav class="menu-panel">{add_link}{logout}'
+                    '</nav></details>' if add_link or logout else "")
+            pairing = not devices or add_tablet
+            pair_heading = "Pair your first tablet" if not devices else "Add a tablet"
             page = template.substitute(
-                csrf=csrf,
+                heading=pair_heading if pairing else "My tablets", pair_heading=pair_heading if pairing else "Add a tablet",
+                csrf=csrf, menu=menu,
                 message=f'<p role="status" class="notice">{escape(message)}</p>' if message else "",
-                devices="".join(cards) or "<p>No tablets paired yet.</p>",
-                logout=logout,
-                pairing_hidden="hidden" if next_device else "",
+                devices="".join(cards),
+                pairing_hidden="" if pairing else "hidden",
+                tablets_hidden="hidden" if pairing else "",
             )
             self.send_body(status, "text/html; charset=utf-8", page.encode("utf-8"))
 

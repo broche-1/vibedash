@@ -1,16 +1,41 @@
+const briefOrigin = "https://vibedash-phi.vercel.app/starter-briefs/";
+const starters = {family: "Family Dashboard", fitness: "Fitness Dashboard", loon: "Loon Mountain Trail Report"};
+
+function starterMessage(button) {
+    const idea = button.dataset.idea;
+    const tablet = button.closest("[data-tablet]").dataset.tablet;
+    return `Help me set up the ${starters[idea]} for my VibeDash tablet “${tablet}”. Read this starter brief for the design and publishing steps: ${briefOrigin}${idea}.md`;
+}
+
 for (const button of document.querySelectorAll("[data-copy]")) {
+    button.addEventListener("click", async () => {
+        const request = starterMessage(button);
+        try {
+            await navigator.clipboard.writeText(request);
+            button.closest(".starter").querySelector("[data-feedback]").textContent =
+                "Copied. Paste the short request into your assistant’s chat.";
+        } catch {
+            const dialog = button.closest(".ideas").querySelector("[data-copy-fallback]");
+            const field = dialog.querySelector("textarea");
+            field.value = request;
+            dialog.showModal();
+            field.focus();
+            field.select();
+        }
+    });
+}
+
+for (const button of document.querySelectorAll("[data-share]")) {
+    if (!navigator.share) continue;
     button.hidden = false;
     button.addEventListener("click", async () => {
-        const starter = button.closest("details");
-        const request = starter.querySelector("textarea");
-        const feedback = starter.querySelector("[data-feedback]");
         try {
-            await navigator.clipboard.writeText(request.value);
-            feedback.textContent = "Copied. Paste the request into your assistant’s chat.";
-        } catch {
-            request.focus();
-            request.select();
-            feedback.textContent = "Copy the selected request and paste it into your assistant’s chat.";
+            await navigator.share({text: starterMessage(button)});
+        } catch (error) {
+            if (error.name !== "AbortError") {
+                button.closest(".starter").querySelector("[data-feedback]").textContent =
+                    "Sharing is unavailable. Use Copy request instead.";
+            }
         }
     });
 }

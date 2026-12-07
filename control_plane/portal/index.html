@@ -3,64 +3,37 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VibeDash · Devices</title>
+  <title>$heading · VibeDash</title>
+  <link rel="stylesheet" href="/portal/home.css">
   <script src="/portal/pair.js" defer></script>
-  <style>
-    :root { color-scheme: light; font: 16px/1.45 system-ui, sans-serif; color: #202c26; background: #f7f6ef; }
-    * { box-sizing: border-box; }
-    body { margin: 0; }
-    main { max-width: 42rem; margin: 0 auto; padding: clamp(1rem, 5vw, 3rem); }
-    header { margin-bottom: 2rem; color: #37584b; font-weight: 700; }
-    h1, h2, h3, h4, p { margin: 0; }
-    h1 { font-size: clamp(2rem, 6vw, 3rem); letter-spacing: -.055em; }
-    h2 { font-size: 1.25rem; }
-    h3 { font-size: 1.05rem; overflow-wrap: anywhere; }
-    .device-card { display: grid; gap: .65rem; }
-    .device-card + .device-card { margin-top: 1rem; }
-    .device-card code { overflow-wrap: anywhere; }
-    .confirmation { display: flex; align-items: center; }
-    .confirmation input { width: auto; }
-    section { display: grid; gap: .85rem; margin-top: 1.5rem; }
-    form { display: grid; gap: .9rem; border: 1px solid #d8ded3; padding: 1rem; background: #fff; border-radius: .75rem; }
-    label { display: grid; gap: .3rem; min-width: 0; font-weight: 600; }
-    input, button { min-height: 2.75rem; border-radius: .45rem; padding: .5rem .75rem; font: inherit; }
-    input { min-width: 0; width: 100%; border: 1px solid #8a9c91; color: inherit; background: #fff; }
-    button { justify-self: start; border: 1px solid #21543f; color: white; background: #21543f; cursor: pointer; }
-    .assistant-picker { background: #e7efe7; }
-    .assistant-choices { display: flex; flex-wrap: wrap; gap: .55rem; }
-    .assistant-choices button { min-width: 5.4rem; }
-    [hidden] { display: none !important; }
-    :focus-visible { outline: 3px solid #407bc2; outline-offset: 2px; }
-    #code { font-family: ui-monospace, monospace; letter-spacing: .09em; }
-    .notice { border-left: 3px solid #37584b; padding: .55rem .8rem; margin-top: .8rem; background: #e7efe7; }
-    @media (min-width: 32rem) {
-      .claim { grid-template-columns: minmax(8rem, 1fr) minmax(0, 2fr); }
-    }
-  </style>
+  <script src="/portal/starters.js" defer></script>
 </head>
 <body>
   <main>
-    <header>VibeDash</header>
-    <h1>Devices</h1>
+    <header class="topbar">
+      <a class="brand" href="/portal">VibeDash</a>
+      $menu
+    </header>
     $message
-    $logout
-    <section aria-labelledby="pair-heading" $pairing_hidden>
-      <h2 id="pair-heading">Pair a tablet</h2>
-      <form method="post" action="/portal/claim" class="claim">
+    <section class="pairing" aria-labelledby="pair-heading" id="pairing" $pairing_hidden>
+      <div class="intro">
+        <h1 id="pair-heading">$pair_heading</h1>
+        <p>Open VibeDash on your tablet. Use your phone’s camera to scan the QR code, or enter the code shown below it.</p>
+      </div>
+      <form method="post" action="/portal/claim">
         <input type="hidden" name="csrf" value="$csrf">
-        <p id="pairing-code-ready" hidden>Pairing code scanned. Give your tablet a name.</p>
+        <p id="pairing-code-ready" hidden>Code scanned. Give your tablet a name.</p>
         <label id="pairing-code-field">Pairing code
           <input id="code" name="code" autocomplete="off" autocapitalize="characters"
                  spellcheck="false" pattern="[0-9A-Fa-f]{8}" maxlength="8" required>
         </label>
-        <label>Device name
+        <label>Tablet name
           <input name="device" autocomplete="off" placeholder="Kitchen" maxlength="60" required>
         </label>
         <button type="submit">Pair tablet</button>
       </form>
     </section>
-    <section aria-labelledby="paired-heading">
-      <h2 id="paired-heading">Paired tablets</h2>
+    <section aria-label="Paired tablets" id="tablets" $tablets_hidden>
       $devices
     </section>
   </main>

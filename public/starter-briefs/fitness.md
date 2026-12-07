@@ -1,0 +1,10 @@
+# Fitness Dashboard
+
+Make this feel like a well-designed training board someone looks forward to seeing before a workout. Give the workout top billing, with the health trends arranged to provide context around it.
+
+- Create a prominent Today’s Workout card with the session name, duration, focus, warm-up, main work, and cooldown. Use a clear sequence and scannable sets, reps, rest, or pace when relevant. Start with the user's planned session. Clearly label a suggested session when a plan hasn't been provided.
+- Pick two or three approved measures that matter to the household, such as steps, activity minutes, or sleep. Design each around a big value and unit. Add a small seven-day trend with labeled context if that history exists. Include the date or last sync, and show missing data as unavailable.
+- Consider a deep evergreen palette with a warm electric accent and an editorial type hierarchy. Use the accent to highlight the next training action. Leave enough breathing room that the workout is readable across a room.
+- Ask which health source the user can connect, what the tablet may display, and whether it is a shared space. Confirm access before claiming that Apple Health, a wearable, or another source is connected. Show a clearly labeled preview when the approved feed is unavailable. Do not ask for a full health archive to populate a few summary metrics.
+
+Follow the [VibeDash starter workflow](https://vibedash-phi.vercel.app/starter-briefs/publish.md) for preview, device selection, publishing, and verification.

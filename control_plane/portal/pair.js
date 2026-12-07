@@ -3,6 +3,8 @@ if (code && /^[0-9A-F]{8}$/.test(code)) {
     const input = document.querySelector("#code");
     if (input) {
         input.value = code;
+        document.querySelector("#pairing").hidden = false;
+        document.querySelector("#tablets").hidden = true;
         const field = document.querySelector("#pairing-code-field");
         const ready = document.querySelector("#pairing-code-ready");
         if (field && ready) {

@@ -234,8 +234,10 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<h1>Muse is connected</h1>", confirmation)
         self.assertIn(b"<strong>Kitchen</strong>", confirmation)
-        for choice in (b"Family dashboard", b"Fitness dashboard", b"Loon Mountain trail report"):
-            self.assertIn(b"<strong>" + choice + b"</strong>", confirmation)
+        for choice in (b"Family Dashboard", b"Fitness Dashboard", b"Loon Mountain Trail Report"):
+            self.assertIn(b"<h3>" + choice + b"</h3>", confirmation)
+        self.assertIn(b"data-copy data-idea=", confirmation)
+        self.assertNotIn(b"approved health source", confirmation)
         self.assertIn(b"Preview Muse", confirmation)
         self.assertIn(b"Open Muse", confirmation)
         self.assertIn(b"/portal/starters.js", confirmation)
@@ -245,7 +247,16 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<h1>Dashboard ideas</h1>", ideas)
         self.assertIn(b"Open Muse", ideas)
-        self.assertIn(b"Dashboard ideas</a>", self.http("GET", "/portal", cookie=cookie)[2])
+        home = self.http("GET", "/portal", cookie=cookie)[2]
+        self.assertIn(b"Choose your first dashboard", home)
+        self.assertIn(b'id="pairing" hidden', home)
+        self.assertIn(b'<a href="/portal?add=1">Add a tablet</a>', home)
+        adding = self.http("GET", "/portal?add=1", cookie=cookie)[2]
+        self.assertNotIn(b'id="pairing" hidden', adding)
+        self.assertIn(b'id="tablets" hidden', adding)
+        new_owner = self.http("GET", "/portal", cookie=other_cookie)[2]
+        self.assertIn(b"Pair your first tablet</h1>", new_owner)
+        self.assertIn(b'id="tablets" hidden', new_owner)
         self.assertNotIn(b"Approve connection", confirmation)
         self.assertNotIn(agent.encode(), confirmation)
 
@@ -291,6 +302,26 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertIn(b"default-src 'none'", headers)
         self.assertNotIn(b"script-src 'self'", headers)
         self.assertEqual(body, draft["html"].encode())
+
+        session, other_session = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        with closing(registry.connect(self.db)) as db, db:
+            db.execute("INSERT INTO device_owners VALUES (?, ?, ?)", ("kitchen", "owner", "Kitchen"))
+            for token, subject in ((session, "owner"), (other_session, "other")):
+                db.execute("INSERT INTO portal_sessions VALUES (?, ?, ?)",
+                           (registry.token_hash(token), subject, int(time.time()) + 3600))
+        owner_cookie = f"{portal_auth.SESSION_COOKIE}={session}"
+        other_cookie = f"{portal_auth.SESSION_COOKIE}={other_session}"
+        preview_path = f"/portal/preview?device=kitchen&release={identifier}"
+        self.assertEqual(self.http("GET", preview_path, cookie=owner_cookie)[0], 404)
+        self.http("GET", "/v1/device/assignment", f"Bearer {tablet}", displayed=identifier)
+        self.assertEqual(self.http("GET", preview_path, cookie=other_cookie)[0], 404)
+        status, headers, preview = self.http("GET", preview_path, cookie=owner_cookie)
+        self.assertEqual((status, preview), (200, body))
+        self.assertIn(b"Content-Security-Policy: sandbox;", headers)
+        self.assertIn(b"frame-ancestors 'self'", headers)
+        home = self.http("GET", "/portal", cookie=owner_cookie)[2]
+        self.assertIn(b"<iframe sandbox", home)
+        self.assertIn(b"On screen", home)
 
         report = {"id": identifier, "status": "failed", "failure_reason": "dashboard_empty"}
         self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {tablet}", data=report)[0], 200)
