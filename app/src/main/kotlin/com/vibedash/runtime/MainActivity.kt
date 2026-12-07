@@ -37,6 +37,8 @@ class MainActivity : Activity() {
         NETWORK("network_error", R.string.load_failed),
         HTTP("http_error", R.string.load_failed),
         RENDERER("renderer_exited", R.string.renderer_exited),
+        DOWNLOAD("download_response", R.string.dashboard_download),
+        DASHBOARD_EMPTY("dashboard_empty", R.string.dashboard_empty),
         TIMEOUT("load_timeout", R.string.load_failed),
     }
 
@@ -215,6 +217,7 @@ class MainActivity : Activity() {
         savedState: Bundle? = null,
     ) {
         val target = requireNotNull(assignment.url)
+        val dashboardHeaders = registry?.dashboardHeaders(target)
         discardLoadingPage()
         val view = WebView(this)
         val page = Page(view, assignment, restoring)
@@ -233,9 +236,25 @@ class MainActivity : Activity() {
         fun matchesOrigin(url: Uri): Boolean =
             url.scheme == "https" && url.host == target.host && (url.port == -1 || url.port == 443)
 
+        view.setDownloadListener { url, _, _, _, _ ->
+            if (loadingPage === page && url == target.toString()) failPage(page, LoadFailure.DOWNLOAD)
+        }
         view.webViewClient = object : WebViewClient() {
             override fun onPageCommitVisible(view: WebView, url: String) {
-                if (loadingPage !== page || !matchesOrigin(Uri.parse(url))) return
+                if (dashboardHeaders != null || loadingPage !== page || !matchesOrigin(Uri.parse(url))) return
+                showWhenDrawn()
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                if (dashboardHeaders == null || loadingPage !== page || url != target.toString()) return
+                view.evaluateJavascript(DASHBOARD_CONTENT_CHECK) { result ->
+                    if (loadingPage !== page) return@evaluateJavascript
+                    if (result == "true") showWhenDrawn()
+                    else failPage(page, LoadFailure.DASHBOARD_EMPTY)
+                }
+            }
+
+            private fun showWhenDrawn() {
                 view.postVisualStateCallback(0, object : WebView.VisualStateCallback() {
                     override fun onComplete(requestId: Long) {
                         if (loadingPage === page) revealPage(page)
@@ -244,7 +263,8 @@ class MainActivity : Activity() {
             }
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                if (!request.isForMainFrame || matchesOrigin(request.url)) return false
+                if (!request.isForMainFrame) return dashboardHeaders != null
+                if (dashboardHeaders == null && matchesOrigin(request.url)) return false
                 if (loadingPage === page) {
                     view.post { if (loadingPage === page) failPage(page, LoadFailure.REDIRECT) }
                 }
@@ -280,7 +300,9 @@ class MainActivity : Activity() {
         val timeout = Runnable { if (loadingPage === page) failPage(page, LoadFailure.TIMEOUT) }
         page.timeout = timeout
         view.postDelayed(timeout, 25_000)
-        if (savedState == null || view.restoreState(savedState) == null) {
+        if (dashboardHeaders != null) {
+            view.loadUrl(target.toString(), dashboardHeaders)
+        } else if (savedState == null || view.restoreState(savedState) == null) {
             view.loadUrl(target.toString())
         }
     }
@@ -407,6 +429,35 @@ class MainActivity : Activity() {
     }
 
     private companion object {
+        // Managed releases are static. Confirm that readable text occupies space in the viewport.
+        val DASHBOARD_CONTENT_CHECK = """
+            (() => {
+                if (!document.body) return false;
+                const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+                const range = document.createRange();
+                for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+                    if (!node.textContent.trim()) continue;
+                    const parent = node.parentElement;
+                    if (parent.closest('script, style, noscript, template')) continue;
+                    if (getComputedStyle(parent).visibility !== 'visible') continue;
+                    let visible = true;
+                    for (let element = parent; element; element = element.parentElement) {
+                        if (getComputedStyle(element).opacity === '0') {
+                            visible = false;
+                            break;
+                        }
+                    }
+                    if (!visible) continue;
+                    range.selectNodeContents(node);
+                    if (Array.from(range.getClientRects()).some(rect =>
+                        rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
+                        rect.top < innerHeight && rect.left < innerWidth
+                    )) return true;
+                }
+                return false;
+            })()
+        """.trimIndent()
+
         val DEMO_URL: Uri = Uri.parse("https://en.wikipedia.org/wiki/Calendar")
     }
 }

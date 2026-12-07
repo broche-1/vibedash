@@ -8,6 +8,7 @@ function registryPath(search, method) {
     const operation = search.get("operation");
     if (operation === "device" && method === "GET") return "/v1/agent/device";
     if (operation === "deploy" && (method === "GET" || method === "POST")) return "/v1/agent/deployments";
+    if (operation === "publish" && method === "POST") return "/v1/agent/publish";
     if (operation === "rollback" && method === "POST") return "/v1/agent/rollback";
     const id = search.get("id");
     if (operation === "status" && method === "GET" && /^[a-f0-9]{32}$/.test(id ?? "")) {
@@ -38,7 +39,8 @@ export default {
             const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
             if (contentType !== "application/json") return json({error: "Use application/json."}, 415);
             body = await request.arrayBuffer();
-            if (body.byteLength > JSON_LIMIT) return json({error: "Request body is too large."}, 413);
+            const limit = path === "/v1/agent/publish" ? 262_144 : JSON_LIMIT;
+            if (body.byteLength > limit) return json({error: "Request body is too large."}, 413);
             headers["Content-Type"] = "application/json";
         }
 

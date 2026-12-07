@@ -243,6 +243,48 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(self.cli("revoke-agents", "tablet-id").returncode, 0)
         self.assertEqual(self.request("GET", "/v1/agent/device", agent)[0], 401)
 
+    def test_managed_dashboard_publish_is_private_and_idempotent(self):
+        settings = portal_auth.GoogleSignIn("client", "secret", "https://registry.example.com")
+        with patch.object(registry, "ThreadingHTTPServer") as server:
+            registry.serve(self.db, "127.0.0.1", 0, google_signin=settings)
+            self.handler = server.call_args.args[1]
+
+        tablet = self.cli("register", "kitchen").stdout.strip()
+        other_tablet = self.cli("register", "office").stdout.strip()
+        agent = self.cli("grant-agent", "kitchen").stdout.strip()
+        identifier = "a" * 32
+        draft = {"id": identifier, "html": "<!doctype html><h1>Family Dashboard</h1><p>Lemon chicken</p>"}
+
+        def publish(body):
+            status, _, response = self.http("POST", registry.PUBLISH_PATH, f"Bearer {agent}", data=body)
+            return status, json.loads(response)
+
+        self.assertEqual(publish({**draft, "html": " "})[0], 400)
+        self.assertEqual(publish({**draft, "html": "x" * registry.PUBLISH_BODY_LIMIT})[0], 400)
+        self.assertEqual(self.assignment(tablet), (200, {"url": None}))
+        status, created = publish(draft)
+        self.assertEqual(status, 202)
+        self.assertEqual(created["status"], "pending")
+        self.assertEqual(publish(draft), (202, created))
+        self.assertEqual(publish({**draft, "html": "<h1>Different</h1>"})[0], 409)
+        self.assertEqual(self.assignment(tablet)[1]["url"], created["url"])
+
+        path = registry.DASHBOARD_PATH + identifier
+        self.assertEqual(self.http("GET", path)[0], 401)
+        for unauthorized in (other_tablet, agent):
+            self.assertEqual(self.http("GET", path, f"Bearer {unauthorized}")[0], 404)
+        status, headers, body = self.http("GET", path, f"Bearer {tablet}")
+        self.assertEqual(status, 200)
+        self.assertIn(b"Content-Type: text/html; charset=utf-8", headers)
+        self.assertIn(b"default-src 'none'", headers)
+        self.assertNotIn(b"script-src 'self'", headers)
+        self.assertEqual(body, draft["html"].encode())
+
+        report = {"id": identifier, "status": "failed", "failure_reason": "dashboard_empty"}
+        self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {tablet}", data=report)[0], 200)
+        status, result = publish(draft)
+        self.assertEqual((status, result["status"], result["failure_reason"]), (202, "failed", "dashboard_empty"))
+
     def test_agent_scope_idempotency_and_device_reports(self):
         tablet = self.cli("register", "kitchen").stdout.strip()
         other_tablet = self.cli("register", "office").stdout.strip()

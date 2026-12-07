@@ -7,6 +7,7 @@
     {"source": "/agent-guide", "destination": "/agent-guide.md"},
     {"source": "/v1/agent/device", "destination": "/api/agent-relay?operation=device"},
     {"source": "/v1/agent/deployments", "destination": "/api/agent-relay?operation=deploy"},
+    {"source": "/v1/agent/publish", "destination": "/api/agent-relay?operation=publish"},
     {"source": "/v1/agent/rollback", "destination": "/api/agent-relay?operation=rollback"},
     {"source": "/v1/agent/deployments/:id", "destination": "/api/agent-relay?operation=status&id=:id"}
   ]

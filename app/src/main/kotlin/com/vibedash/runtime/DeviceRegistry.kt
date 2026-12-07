@@ -31,6 +31,14 @@ internal class DeviceRegistry private constructor(
     fun pairingLink(code: String): String =
         base.resolve("/portal#code=$code").toString()
 
+    fun dashboardHeaders(url: Uri): Map<String, String>? {
+        val path = url.encodedPath ?: return null
+        if (!path.matches(Regex("/v1/device/dashboard/[a-f0-9]{32}")) ||
+            base.resolve(path).toString() != url.toString()
+        ) return null
+        return mapOf("Authorization" to "Bearer $token")
+    }
+
     fun fetchState(displayedId: String?): State = try {
         readState(displayedId)
     } catch (_: UnpairedDevice) {

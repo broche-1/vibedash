@@ -30,6 +30,9 @@ token_hash = portal_auth.token_hash
 PAIRING_TTL_SECONDS = 600
 MAX_PENDING_PAIRINGS = 100
 HISTORY_LIMIT = 25
+PUBLISH_BODY_LIMIT = 262_144
+PUBLISH_PATH = "/v1/agent/publish"
+DASHBOARD_PATH = "/v1/device/dashboard/"
 DEPLOYMENT_ID = re.compile(r"[a-f0-9]{32}")
 DEVICE_ONLINE_SECONDS = 60
 DISPLAY_HEADER = "X-VibeDash-Displayed-Deployment"
@@ -38,6 +41,8 @@ DEPLOYMENT_FAILURES = {
     "http_error": "The host returned an HTTP error",
     "network_error": "Android could not load the page",
     "renderer_exited": "The WebView renderer exited",
+    "download_response": "The host sent a download instead of a web page",
+    "dashboard_empty": "The dashboard opened without visible content",
     "load_timeout": "The page did not become visible in time",
 }
 
@@ -120,6 +125,14 @@ def connect(path):
                 expires_at INTEGER NOT NULL
             )
         """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS dashboard_releases (
+                device_id TEXT NOT NULL,
+                id TEXT NOT NULL,
+                html TEXT NOT NULL,
+                PRIMARY KEY (device_id, id)
+            )
+        """)
         agent_connect.initialize(db)
     return db
 
@@ -176,6 +189,21 @@ def assign_device(db, device_id, url, deployment_id=None, rollback_of=None):
         db.execute("INSERT INTO rollback_sources VALUES (?, ?, ?)",
                    (device_id, deployment_id, rollback_of))
     return deployment(db, device_id, deployment_id)
+
+
+
+def publish_dashboard(db, device_id, identifier, url, html):
+    release = db.execute("SELECT html FROM dashboard_releases WHERE device_id = ? AND id = ?",
+                         (device_id, identifier)).fetchone()
+    if release:
+        if release[0] != html:
+            raise ValueError("This deployment ID is already used for different dashboard content.")
+        return deployment(db, device_id, identifier)
+    if deployment(db, device_id, identifier):
+        raise ValueError("This deployment ID is already used for a different request.")
+    result = assign_device(db, device_id, url, identifier)
+    db.execute("INSERT INTO dashboard_releases VALUES (?, ?, ?)", (device_id, identifier, html))
+    return result
 
 
 def deployment_records(db, device_id, deployment_id=None, limit=1):
@@ -275,6 +303,7 @@ def unpair_device(db, device_id):
     db.execute("DELETE FROM device_heartbeats WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM rollback_sources WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployment_failures WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM dashboard_releases WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployments WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_owners WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM devices WHERE id = ?", (device_id,))
@@ -309,7 +338,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                              "/portal/assistant"):
                 self.portal_submit()
                 return
-            if self.path in ("/v1/agent/deployments", "/v1/agent/rollback"):
+            if self.path in ("/v1/agent/deployments", "/v1/agent/rollback", PUBLISH_PATH):
                 self.agent_request()
                 return
             if self.path == "/v1/device/report":
@@ -355,6 +384,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.path.startswith(DASHBOARD_PATH) and valid_deployment_id(self.path[len(DASHBOARD_PATH):]):
+                self.dashboard_page(self.path[len(DASHBOARD_PATH):])
+                return
             if google_signin and (match := re.fullmatch(r"/v1/connect/([a-f0-9]{32})", self.path)):
                 self.assistant_request(match[1])
                 return
@@ -413,11 +445,27 @@ def serve(path, host, port, portal_password=None, google_signin=None):
 
             self.send_json(200, {"url": row[1], **({"deployment_id": desired["id"]} if desired else {})})
 
-        def json_object(self):
+        def dashboard_page(self, identifier):
+            token = self.bearer_token()
+            if token is None:
+                self.send_error(401)
+                return
+            with closing(connect(path)) as db:
+                row = db.execute("""
+                    SELECT r.html FROM dashboard_releases r
+                    JOIN devices d ON d.id = r.device_id
+                    WHERE d.token_hash = ? AND r.id = ?
+                """, (token_hash(token), identifier)).fetchone()
+            if row is None:
+                self.send_error(404)
+                return
+            self.send_body(200, "text/html; charset=utf-8", row[0].encode("utf-8"), dashboard=True)
+
+        def json_object(self, limit=8192):
             if self.headers.get("Transfer-Encoding") or self.headers.get_content_type() != "application/json":
                 raise ValueError
             length = int(self.headers.get("Content-Length", "0"))
-            if not 0 < length <= 8192:
+            if not 0 < length <= limit:
                 raise ValueError
             data = json.loads(self.rfile.read(length))
             if not isinstance(data, dict):
@@ -477,14 +525,24 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if not token:
                 self.send_error(401)
                 return
+            publish = self.path == PUBLISH_PATH
+            if publish and google_signin is None:
+                self.send_json(503, {"error": "Dashboard publishing requires a configured HTTPS registry origin."})
+                return
             if self.command == "POST":
                 rollback = self.path == "/v1/agent/rollback"
                 try:
-                    data = self.json_object()
+                    data = self.json_object(PUBLISH_BODY_LIMIT if publish else 8192)
                     deployment_id = data.get("id")
                     if not valid_deployment_id(deployment_id):
                         raise ValueError
-                    if rollback:
+                    if publish:
+                        html = data.get("html")
+                        if not isinstance(html, str) or not html.strip():
+                            raise ValueError
+                        html.encode("utf-8")
+                        url = google_signin.origin.rstrip("/") + DASHBOARD_PATH + deployment_id
+                    elif rollback:
                         target_id, current_id = data.get("target_id"), data.get("current_id")
                         if not all(map(valid_deployment_id, (target_id, current_id))):
                             raise ValueError
@@ -496,6 +554,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 except (ValueError, argparse.ArgumentTypeError):
                     error = ("Provide id, target_id, and current_id as 32-character lowercase hex IDs."
                              if rollback else "Provide a 32-character lowercase hex ID and an HTTPS URL.")
+                    if publish:
+                        error = "Provide a 32-character lowercase hex ID and a nonempty HTML document (256 KiB JSON limit)."
                     self.send_json(400, {"error": error})
                     return
 
@@ -507,7 +567,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     status, payload = 401, {"error": "Invalid agent credential."}
                 elif self.command == "POST":
                     try:
-                        if rollback:
+                        if publish:
+                            payload = publish_dashboard(db, row[0], deployment_id, url, html)
+                        elif rollback:
                             payload = rollback_device(db, row[0], deployment_id, target_id, current_id)
                         else:
                             payload = assign_device(db, row[0], url, deployment_id)
@@ -571,7 +633,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         def send_json(self, status, payload):
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
 
-        def send_body(self, status, content_type, body, *, google_login=False):
+        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
@@ -579,9 +641,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             form_action = "'self' https://accounts.google.com" if google_login else "'self'"
-            self.send_header("Content-Security-Policy",
-                             "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
-                             f"form-action {form_action}; frame-ancestors 'none'; base-uri 'none'")
+            policy = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; "
+            if dashboard:
+                policy += "img-src data:; form-action 'none';"
+            else:
+                policy += f"script-src 'self'; form-action {form_action};"
+            self.send_header("Content-Security-Policy", policy)
             self.end_headers()
             self.wfile.write(body)
 

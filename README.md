@@ -70,6 +70,23 @@ For cloud agent tests, set `VIBEDASH_AGENT_UPSTREAM` in the Vercel project to th
 
 The customer portal can connect an assistant through a setup link that expires in 10 minutes. The assistant follows the link, generates its own credential, and gives the owner a six-digit code. The credential only gains access after the tablet owner enters the matching code in the portal. It is scoped to that tablet and can be revoked under **Device access**. The setup handoff works with assistants that can make HTTPS requests and retain credentials privately.
 
+### Publish a dashboard directly
+
+On the customer registry, send `POST /v1/agent/publish` using the same origin and device-scoped bearer credential used for `GET /v1/agent/device`. The request takes a new 32-character lowercase hex `id` and an `html` string containing a complete, responsive static HTML document. The JSON body limit is 256 KiB. Include visible dashboard text, inline CSS, and small embedded images if needed. Managed releases block page scripts, forms, frames, and network assets. Use the existing HTTPS URL workflow for interactive apps or larger sites.
+
+```sh
+deployment_id="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+python3 -c 'import json, pathlib, sys; print(json.dumps({"id": sys.argv[1], "html": pathlib.Path(sys.argv[2]).read_text(encoding="utf-8")}, ensure_ascii=False))' \
+  "$deployment_id" dashboard.html |
+curl -fsS "$REGISTRY/v1/agent/publish" \
+  -H "Authorization: Bearer $VIBEDASH_AGENT_TOKEN" \
+  -H 'Content-Type: application/json' --data-binary @-
+```
+
+Publishing hosts and assigns one immutable release in a single request. The returned HTML URL requires the paired tablet's credential. If the request times out, retry with the same ID and exactly the same HTML. To edit the dashboard, publish with a new ID. Check deployment status as usual and confirm `health.displayed.id` from `GET /v1/agent/device` matches the release before telling the user it’s on screen. Managed publishing requires the updated Android build.
+
+### Assign an existing HTTPS app
+
 The portal also offers manual tokens under **Device access**. For a bench registry, the following command prints the token once. Pass the token to the agent through a secret configuration value.
 
 ```sh
@@ -94,7 +111,7 @@ A new assignment starts as `pending`. The tablet reports `active` after WebView 
 
 The portal and `GET /v1/agent/device` show device health separately from the deployment result. The `health` object reports `status` (`unknown` until the first heartbeat, `online` within 60 seconds of a check-in, or `offline` after that), `last_seen` in UTC, and the last `displayed` release when available. A failed update can leave an earlier release visible. An offline tablet’s displayed release is only its last report. The app sends heartbeats with its foreground assignment polls.
 
-Newer Android builds include `failure_reason` on failed deployment reports. For `cross_origin_redirect`, assign the final HTTPS URL directly. The other reasons are `http_error`, `network_error`, `renderer_exited`, and `load_timeout`.
+Newer Android builds include `failure_reason` on failed deployment reports. For `cross_origin_redirect`, assign the final HTTPS URL directly. Other reasons include `download_response` for attachment URLs and `dashboard_empty` for managed pages without visible text, as well as `http_error`, `network_error`, `renderer_exited`, and `load_timeout`.
 
 Run `python3 control_plane/registry.py revoke-agents kitchen` to revoke all agent tokens for that device.
 
