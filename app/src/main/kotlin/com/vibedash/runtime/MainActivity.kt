@@ -120,7 +120,7 @@ class MainActivity : Activity() {
                             is DeviceRegistry.State.Assigned -> {
                                 if (state.url == null) {
                                     clearAssignment(device)
-                                    showStatus(R.string.waiting_for_assignment)
+                                    showStatus(R.string.waiting_for_assignment, heading = R.string.tablet_paired_heading)
                                 } else {
                                     loadDesired()
                                 }
@@ -331,7 +331,8 @@ class MainActivity : Activity() {
     }
 
     private fun showPairing(device: DeviceRegistry, code: String) {
-        showStatus(R.string.pairing_code, code = code, pairingLink = device.pairingLink(code))
+        showStatus(R.string.pairing_instructions, code = code, pairingLink = device.pairingLink(code),
+            heading = R.string.scan_pairing_heading)
     }
 
     private fun showStatus(
@@ -339,6 +340,7 @@ class MainActivity : Activity() {
         retry: DeviceRegistry.State.Assigned? = null,
         code: String? = null,
         pairingLink: String? = null,
+        heading: Int? = null,
     ) {
         val content = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -346,9 +348,18 @@ class MainActivity : Activity() {
             setBackgroundColor(Color.DKGRAY)
             val padding = (24 * resources.displayMetrics.density).toInt()
             setPadding(padding, padding, padding, padding)
+            if (heading != null) {
+                addView(TextView(context).apply {
+                    gravity = Gravity.CENTER
+                    textSize = 32f
+                    isAccessibilityHeading = true
+                    setText(heading)
+                })
+            }
             addView(TextView(context).apply {
                 gravity = Gravity.CENTER
-                text = if (code == null) getString(message) else getString(message, code)
+                textSize = 18f
+                setText(message)
             })
             if (pairingLink != null) {
                 val size = (192 * resources.displayMetrics.density).toInt()
@@ -360,6 +371,14 @@ class MainActivity : Activity() {
                     contentDescription = getString(R.string.pairing_qr)
                     setImageBitmap(Bitmap.createBitmap(pixels, qr.width, qr.height, Bitmap.Config.ARGB_8888))
                 }, LinearLayout.LayoutParams(size, size).apply { topMargin = padding / 2 })
+            }
+            if (code != null) {
+                addView(TextView(context).apply {
+                    gravity = Gravity.CENTER
+                    text = getString(R.string.pairing_code, code)
+                }, LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                ).apply { topMargin = padding / 2 })
             }
             if (retry != null) {
                 addView(Button(context).apply {

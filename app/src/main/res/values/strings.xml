@@ -4,11 +4,14 @@
     <string name="renderer_exited">The page stopped unexpectedly.</string>
     <string name="redirect_blocked">This page redirects to a different site. Assign the final HTTPS URL.</string>
     <string name="retry">Try again</string>
-    <string name="waiting_for_assignment">Waiting for a VibeDash page assignment…</string>
+    <string name="tablet_paired_heading">Your tablet is linked</string>
+    <string name="waiting_for_assignment">On your phone, finish setting up this screen with your assistant.</string>
     <string name="invalid_config">The VibeDash device configuration is invalid.</string>
     <string name="connecting_to_registry">Connecting to the VibeDash registry…</string>
     <string name="registry_unavailable">Unable to reach the VibeDash registry. Retrying…</string>
     <string name="device_unpaired">This tablet was removed from VibeDash. Contact your operator to pair it again.</string>
-    <string name="pairing_code">Scan to pair, or enter code %1$s</string>
+    <string name="scan_pairing_heading">Scan this QR code to get started</string>
+    <string name="pairing_instructions">Open the Camera app on your phone. Point it at the code, then tap the link that appears.</string>
+    <string name="pairing_code">Pairing code %1$s</string>
     <string name="pairing_qr">QR code for the VibeDash pairing portal</string>
 </resources>

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect an assistant · VibeDash</title>
+  <script src="/portal/pair.js" defer></script>
+  <style>
+    :root { color-scheme: light; font: 17px/1.5 system-ui, sans-serif; color: #202c26; background: #f7f6ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 36rem; margin: auto; padding: clamp(1rem, 5vw, 2.5rem); }
+    h1 { font-size: clamp(1.8rem, 6vw, 2.7rem); letter-spacing: -.04em; }
+    h1, h2, p { margin: 0; }
+    h2 { font-size: 1.15rem; }
+    header { display: grid; gap: .6rem; margin-top: 1.25rem; }
+    section { display: grid; gap: .75rem; margin-top: 1.2rem; padding: 1rem; border: 1px solid #d8ded3; border-radius: .75rem; background: white; }
+    .actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+    a { color: #21543f; text-underline-offset: .15em; }
+    button, .button { display: inline-block; min-height: 2.75rem; border-radius: .45rem; padding: .5rem .75rem; font: inherit; border: 1px solid #21543f; background: #21543f; color: white; text-decoration: none; cursor: pointer; }
+    [hidden] { display: none !important; }
+    textarea, input { width: 100%; border: 1px solid #8a9c91; border-radius: .45rem; padding: .6rem; font: inherit; }
+    textarea { margin-top: .45rem; overflow-wrap: anywhere; }
+    input { display: block; max-width: 12ch; margin: .4rem 0 .75rem; letter-spacing: .12em; }
+    .notice { padding: .65rem .85rem; background: #e7efe7; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/portal">Back to my tablets</a>
+    <header>
+      <h1>Connect $assistant</h1>
+      <p>Connect this assistant to <strong>$device</strong> so it can choose what shows on the tablet.</p>
+    </header>
+    <section aria-labelledby="send-heading">
+      <h2 id="send-heading">1. Send the setup link</h2>
+      <p>$instruction Send the setup message below. Your assistant will reply with a six-digit code.</p>
+      <div class="actions">
+        <button type="button" id="share-setup" hidden>Share setup link</button>
+        <button type="button" id="copy-setup">Copy setup message</button>
+        $launch
+      </div>
+      <p id="share-feedback" aria-live="polite"></p>
+      <details>
+        <summary>Show setup message</summary>
+        <textarea id="setup-message" aria-label="Setup message" readonly rows="4">$prompt</textarea>
+      </details>
+    </section>
+    <section aria-labelledby="approve-heading">
+      <h2 id="approve-heading">2. Enter the code from your assistant</h2>
+      <p>Enter the code only if it came from the assistant you meant to connect.</p>
+      $message
+      <form method="post" action="/portal/assistant/approve">
+        <input type="hidden" name="csrf" value="$csrf">
+        <input type="hidden" name="connection_id" value="$connection_id">
+        <label>Six-digit code
+          <input name="approval_code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
+        </label>
+        <button type="submit">Approve connection</button>
+      </form>
+      <p>This setup link expires after 10 minutes.</p>
+    </section>
+  </main>
+</body>
+</html>

@@ -1,8 +1,44 @@
 const code = new URLSearchParams(window.location.hash.slice(1)).get("code");
 if (code && /^[0-9A-F]{8}$/.test(code)) {
-    document.querySelector("#code").value = code;
-    history.replaceState(null, "", window.location.pathname);
+    const input = document.querySelector("#code");
+    if (input) {
+        input.value = code;
+        const field = document.querySelector("#pairing-code-field");
+        const ready = document.querySelector("#pairing-code-ready");
+        if (field && ready) {
+            field.hidden = true;
+            ready.hidden = false;
+        }
+        history.replaceState(null, "", window.location.pathname);
+    }
 }
 for (const timestamp of document.querySelectorAll("time[datetime]")) {
     timestamp.textContent = new Date(timestamp.dateTime).toLocaleString();
+}
+const setup = document.querySelector("#setup-message");
+const feedback = document.querySelector("#share-feedback");
+const copy = document.querySelector("#copy-setup");
+if (copy) {
+    copy.addEventListener("click", async () => {
+        try {
+            await navigator.clipboard.writeText(setup.value);
+            feedback.textContent = "Copied. Paste the setup message into your assistant’s chat.";
+        } catch {
+            setup.closest("details").open = true;
+            setup.focus();
+            setup.select();
+            feedback.textContent = "Copy the selected message and send it to your assistant.";
+        }
+    });
+}
+const share = document.querySelector("#share-setup");
+if (share && navigator.share) {
+    share.hidden = false;
+    share.addEventListener("click", async () => {
+        try {
+            await navigator.share({text: setup.value});
+        } catch (error) {
+            if (error.name !== "AbortError") feedback.textContent = "You can copy and send the setup message instead.";
+        }
+    });
 }

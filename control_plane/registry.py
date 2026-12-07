@@ -20,8 +20,9 @@ from urllib.parse import parse_qs, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import portal_auth
+    from . import agent_connect, portal_auth
 else:
+    import agent_connect
     import portal_auth
 
 token_hash = portal_auth.token_hash
@@ -119,6 +120,7 @@ def connect(path):
                 expires_at INTEGER NOT NULL
             )
         """)
+        agent_connect.initialize(db)
     return db
 
 
@@ -262,9 +264,14 @@ def issue_agent_token(db, device_id):
     return token
 
 
+def revoke_agent_credentials(db, device_id):
+    db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM assistant_connections WHERE device_id = ?", (device_id,))
+
+
 def unpair_device(db, device_id):
     db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
-    db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
+    revoke_agent_credentials(db, device_id)
     db.execute("DELETE FROM device_heartbeats WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM rollback_sources WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployment_failures WHERE device_id = ?", (device_id,))
@@ -288,11 +295,18 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             return None
 
         def do_POST(self):
+            if google_signin and (match := re.fullmatch(r"/v1/connect/([a-f0-9]{32})/start", self.path)):
+                self.assistant_request(match[1], start=True)
+                return
+            if google_signin and self.path == "/portal/assistant/approve":
+                self.approve_assistant()
+                return
             if self.path == "/portal/login" and google_signin:
                 self.start_google_signin()
                 return
             if self.path in ("/portal/claim", "/portal/assign", "/portal/rollback",
-                             "/portal/unpair", "/portal/grant", "/portal/revoke", "/portal/logout"):
+                             "/portal/unpair", "/portal/grant", "/portal/revoke", "/portal/logout",
+                             "/portal/assistant"):
                 self.portal_submit()
                 return
             if self.path in ("/v1/agent/deployments", "/v1/agent/rollback"):
@@ -341,6 +355,14 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if google_signin and (match := re.fullmatch(r"/v1/connect/([a-f0-9]{32})", self.path)):
+                self.assistant_request(match[1])
+                return
+            if google_signin and (match := re.fullmatch(r"/portal/assistant/([a-f0-9]{32})", self.path)):
+                account = self.portal_account()
+                if account:
+                    self.assistant_setup(account, match[1])
+                return
             if self.path == "/health":
                 with closing(connect(path)) as db:
                     db.execute("SELECT 1 FROM devices LIMIT 1").fetchone()
@@ -401,6 +423,54 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if not isinstance(data, dict):
                 raise ValueError
             return data
+
+        def assistant_request(self, identifier, *, start=False):
+            token = self.bearer_token()
+            if start and not token:
+                self.send_json(401, {"error": "Use a new randomly generated bearer credential."})
+                return
+            if start and (self.headers.get("Transfer-Encoding") or self.headers.get("Content-Length", "0") != "0"):
+                self.send_json(400, {"error": "Send the credential in Authorization and leave the body empty."})
+                return
+            with closing(connect(path)) as db, db:
+                db.execute("BEGIN IMMEDIATE" if start else "BEGIN")
+                connection = agent_connect.find(db, identifier, int(time.time()))
+                if connection is None:
+                    status, payload = 404, {"error": "Setup link expired. Ask for a new link in VibeDash."}
+                elif start:
+                    try:
+                        code = agent_connect.request(db, connection, identifier, token_hash(token))
+                    except ValueError as error:
+                        status, payload = 409, {"error": str(error)}
+                    else:
+                        if connection.approved:
+                            status, payload = 200, {"status": "connected", "device_id": connection.device_id}
+                        else:
+                            status, payload = 200, {"status": "awaiting_approval", "approval_code": code}
+                elif token is None:
+                    status, payload = 200, {
+                        "service": "VibeDash",
+                        "setup": [
+                            "Generate a fresh credential from 32 cryptographically random bytes, base64url without padding (for example Python secrets.token_urlsafe(32)). Keep it in your private credential store or runtime. Never print it in chat.",
+                            f"POST {self.path}/start on this HTTPS origin with Authorization: Bearer <credential> and an empty body.",
+                            "Tell the user the six-digit approval_code and ask them to enter it on the VibeDash setup screen. Wait for approval.",
+                            f"Poll GET {self.path} with the same bearer credential, at most every 5 seconds. When status is connected, the same credential can use GET /v1/agent/device and the VibeDash deployment API on this origin.",
+                            "Confirm you are connected before proposing a first dashboard. Ask the user what would help in this room and obtain approval before replacing a page.",
+                        ],
+                        "agent_guide": "https://vibedash-phi.vercel.app/agent-guide",
+                    }
+                elif not connection.credential_hash or not hmac.compare_digest(
+                    token_hash(token), connection.credential_hash,
+                ):
+                    status, payload = 403, {"error": "Use the credential that started this connection."}
+                elif not connection.approved:
+                    status, payload = 200, {"status": "awaiting_approval"}
+                elif not agent_connect.credential_active(db, connection):
+                    status, payload = 403, {"error": "This connection was revoked."}
+                else:
+                    status, payload = 200, {"status": "connected", "device_id": connection.device_id,
+                                            "device_name": connection.device_name}
+            self.send_json(status, payload)
 
         def agent_request(self):
             token = self.bearer_token()
@@ -516,7 +586,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.wfile.write(body)
 
         def log_request(self, code="-", size="-"):
-            route = urlsplit(self.path).path
+            route = re.sub(r"(?<=/connect/)[a-f0-9]{32}|(?<=/assistant/)[a-f0-9]{32}",
+                           "[setup-link]", urlsplit(self.path).path)
             self.log_message('"%s %s" %s %s', self.command, route, str(code), str(size))
 
         def portal_account(self):
@@ -576,6 +647,61 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if any(len(values) != 1 for values in fields.values()):
                 raise ValueError
             return {key: values[0] for key, values in fields.items()}
+
+        def assistant_setup(self, account, identifier, message="", status=200):
+            with closing(connect(path)) as db:
+                connection = agent_connect.find(db, identifier, int(time.time()), account.subject)
+                connected = connection and connection.approved and agent_connect.credential_active(db, connection)
+            if connection is None or (connection.approved and not connected):
+                self.portal_page(account, "That setup link is no longer usable. Choose your assistant again.", status=404)
+                return
+            if connected:
+                name = agent_connect.PROVIDERS[connection.provider][0]
+                self.portal_page(account, f"{name} connected to {connection.device_name}. Ask your assistant what to show first.")
+                return
+            name, instruction, launch = agent_connect.PROVIDERS[connection.provider]
+            launch_link = (
+                f'<a class="button" href="{launch}" target="_blank" rel="noopener noreferrer">Open {escape(name)}</a>'
+                if launch else ""
+            )
+            share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
+            prompt = "Please connect to my VibeDash screen using this setup link: " + share
+            template = Template((portal_files / "connect.html").read_text(encoding="utf-8"))
+            page = template.substitute(
+                assistant=escape(name), device=escape(connection.device_name), instruction=escape(instruction),
+                launch=launch_link, prompt=escape(prompt), csrf=account.csrf, connection_id=identifier,
+                message=f'<p class="notice" role="status">{escape(message)}</p>' if message else "",
+            )
+            self.send_body(status, "text/html; charset=utf-8", page.encode("utf-8"))
+
+        def approve_assistant(self):
+            account = self.portal_account()
+            if account is None:
+                return
+            try:
+                form = self.portal_form()
+            except ValueError:
+                self.send_error(400)
+                return
+            if not hmac.compare_digest(form.get("csrf", "").encode("utf-8"), account.csrf.encode("ascii")):
+                self.send_error(403)
+                return
+            identifier = form.get("connection_id")
+            if not valid_deployment_id(identifier):
+                self.send_error(400)
+                return
+            code = form.get("approval_code", "").strip()
+            try:
+                with closing(connect(path)) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    connection = agent_connect.find(db, identifier, int(time.time()), account.subject)
+                    if connection is None:
+                        raise ValueError("That setup link is no longer usable.")
+                    agent_connect.approve(db, connection, identifier, code)
+            except ValueError as error:
+                self.assistant_setup(account, identifier, str(error), status=400)
+                return
+            self.redirect(f"/portal/assistant/{identifier}")
 
         def start_google_signin(self):
             try:
@@ -662,7 +788,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         if account.subject is not None:
                             db.execute("INSERT INTO device_owners VALUES (?, ?, ?)",
                                        (device_id, account.subject, name))
-                        message = f"{name} paired."
+                        message = (f"{name} paired. Next, choose your assistant below."
+                                   if account.subject is not None else f"{name} paired.")
                     else:
                         db.execute("BEGIN IMMEDIATE")
                         if account.subject is None:
@@ -686,11 +813,13 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         elif action == "assign":
                             assign_device(db, device_id, app_url(form.get("url", "").strip()))
                             message = f"Page assigned to {name}."
+                        elif action == "assistant":
+                            identifier = agent_connect.create(db, device_id, form.get("provider"), int(time.time()))
                         elif action == "grant":
                             agent_token = issue_agent_token(db, device_id)
                             message = f"Copy the agent token for {name} now. It is shown once: {agent_token}"
                         elif action == "revoke":
-                            db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
+                            revoke_agent_credentials(db, device_id)
                             message = f"Agent access revoked for {name}."
                         else:
                             if form.get("confirm") != "yes":
@@ -700,9 +829,13 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             except (ValueError, argparse.ArgumentTypeError) as error:
                 self.portal_page(account, str(error), status=400)
                 return
-            self.portal_page(account, message)
+            if action == "assistant":
+                self.redirect(f"/portal/assistant/{identifier}")
+                return
+            next_device = device_id if action == "claim" and account.subject is not None else None
+            self.portal_page(account, message, next_device=next_device)
 
-        def portal_page(self, account, message="", status=200):
+        def portal_page(self, account, message="", status=200, next_device=None):
             csrf = account.csrf
             with closing(connect(path)) as db:
                 db.execute("BEGIN")
@@ -716,10 +849,13 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     """, (account.subject,)).fetchall()
                 now = int(time.time())
                 devices = [(device_id, url, name, deployment(db, device_id), previous_active_deployment(db, device_id),
-                            device_health(db, device_id, now))
+                            device_health(db, device_id, now), agent_connect.pending_id(db, device_id, now),
+                            bool(db.execute("SELECT 1 FROM agent_credentials WHERE device_id = ?", (device_id,)).fetchone()))
                            for device_id, url, name in devices]
+            if next_device:
+                devices.sort(key=lambda device: device[0] != next_device)
             cards = []
-            for device_id, url, name, current, previous, health in devices:
+            for device_id, url, name, current, previous, health, pending_link, has_agent in devices:
                 device = escape(device_id)
                 if current:
                     status_label = current["status"].capitalize()
@@ -737,7 +873,22 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                            if reported else "<p>No displayed release reported.</p>")
                 cards.append(f"""
                     <article class="device-card">
-                      <h3>{escape(name)}</h3>
+                      <h3>{escape(name)}</h3>""")
+                if account.subject is not None:
+                    choices = "".join(f'<button name="provider" value="{key}">{escape(label)}</button>'
+                                      for key, (label, _, _) in agent_connect.PROVIDERS.items())
+                    resume = (f'<a href="/portal/assistant/{pending_link}">Continue assistant setup</a>'
+                              if pending_link else "")
+                    prompt = "Connect another assistant" if has_agent else "Choose your assistant"
+                    cards.append(f"""
+                        <form method="post" action="/portal/assistant" class="assistant-picker">
+                          {device_fields}
+                          <h4>{prompt}</h4>
+                          <p>Give your assistant permission to choose what shows on this tablet.</p>
+                          {resume}
+                          <div class="assistant-choices">{choices}</div>
+                        </form>""")
+                cards.append(f"""
                       <p>Tablet: {health['status'].capitalize()}{last_seen}</p>
                       <p>Deployment status: {status_label}</p>
                       {display}
@@ -786,6 +937,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 message=f'<p role="status" class="notice">{escape(message)}</p>' if message else "",
                 devices="".join(cards) or "<p>No tablets paired yet.</p>",
                 logout=logout,
+                pairing_hidden="hidden" if next_device else "",
             )
             self.send_body(status, "text/html; charset=utf-8", page.encode("utf-8"))
 
@@ -840,7 +992,7 @@ def main():
             except ValueError as error:
                 parser.error(str(error))
         elif args.command == "revoke-agents":
-            db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (args.device_id,))
+            revoke_agent_credentials(db, args.device_id)
 
     if args.command in ("register", "grant-agent"):
         print(token)

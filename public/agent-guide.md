@@ -42,7 +42,7 @@ Use the instructions below whenever someone asks you to build or change a VibeDa
 
 ## Use the current VibeDash API
 
-Ask the operator for the registry’s HTTPS origin and a device-scoped agent token. Keep the token out of source, client-side dashboard code, and logs. The public `/health` probe checks connectivity only. A registry or enabled agent relay is required to deploy.
+If the user shares a VibeDash setup link under `/v1/connect/`, open it and follow its instructions to generate and retain a private device credential. Give the user only the six-digit approval code and wait for them to approve it in VibeDash. If the user uses the bench workflow, get the registry origin and device-scoped credential through the operator’s approved secret configuration. Keep credentials out of chat, source, client-side dashboard code, and logs. The public `/health` probe checks connectivity only.
 
 1. Send `GET /v1/agent/device` with the agent bearer token. Confirm that the returned `device_name` (or `device_id` for a bench device) matches the frame approved by the household.
 2. Send `POST /v1/agent/deployments` with JSON containing `id` (a new 32-character lowercase hexadecimal ID) and `url` (the versioned HTTPS app URL the frame can reach). Retry a timed-out request with the same ID and URL.

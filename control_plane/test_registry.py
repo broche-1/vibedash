@@ -174,6 +174,67 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(self.http("GET", "/portal")[0], 404)
         self.assertEqual(self.http("POST", "/portal/claim", form={"csrf": "no"})[0], 404)
 
+    def test_assistant_connection_requires_the_owner_and_matching_code(self):
+        settings = portal_auth.GoogleSignIn("test-client", "test-secret", "https://registry.example.com")
+        with patch.object(registry, "ThreadingHTTPServer") as server:
+            registry.serve(self.db, "127.0.0.1", 0, google_signin=settings)
+            self.handler = server.call_args.args[1]
+
+        self.cli("register", "tablet-id")
+        session, other_session = secrets.token_urlsafe(32), secrets.token_urlsafe(32)
+        with closing(registry.connect(self.db)) as db, db:
+            db.execute("INSERT INTO device_owners VALUES (?, ?, ?)", ("tablet-id", "owner", "Kitchen"))
+            for token, subject in ((session, "owner"), (other_session, "other")):
+                db.execute("INSERT INTO portal_sessions VALUES (?, ?, ?)",
+                           (registry.token_hash(token), subject, int(time.time()) + 3600))
+        cookie = f"{portal_auth.SESSION_COOKIE}={session}"
+        other_cookie = f"{portal_auth.SESSION_COOKIE}={other_session}"
+        csrf = registry.token_hash("csrf:" + session)
+        other_csrf = registry.token_hash("csrf:" + other_session)
+        fields = {"csrf": csrf, "device": "tablet-id", "provider": "muse"}
+        self.assertEqual(self.http("POST", "/portal/assistant", form={**fields, "csrf": other_csrf},
+                                   cookie=other_cookie)[0], 400)
+        status, headers, _ = self.http("POST", "/portal/assistant", form=fields, cookie=cookie)
+        self.assertEqual(status, 303)
+        path = re.search(rb"Location: (/portal/assistant/[a-f0-9]{32})", headers).group(1).decode()
+        identifier = path.rsplit("/", 1)[1]
+        setup = f"/v1/connect/{identifier}"
+        status, _, setup_page = self.http("GET", path, cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn(b"Connect Muse", setup_page)
+        self.assertEqual(self.http("GET", path, cookie=other_cookie)[0], 404)
+        status, _, instructions = self.http("GET", setup)
+        self.assertEqual(status, 200)
+        self.assertNotIn(b"Kitchen", instructions)
+        self.assertEqual(self.http("POST", setup + "/start")[0], 401)
+
+        agent = secrets.token_urlsafe(32)
+        intruder = secrets.token_urlsafe(32)
+        _, challenge = self.request("POST", setup + "/start", agent)
+        self.assertRegex(challenge["approval_code"], r"^[0-9]{6}$")
+        self.assertEqual(self.request("POST", setup + "/start", agent)[1], challenge)
+        self.assertEqual(self.request("POST", setup + "/start", intruder)[0], 409)
+        self.assertEqual(self.request("GET", "/v1/agent/device", agent)[0], 401)
+        self.assertEqual(self.request("GET", setup, agent)[1], {"status": "awaiting_approval"})
+
+        approval = {"csrf": csrf, "connection_id": identifier, "approval_code": challenge["approval_code"]}
+        self.assertEqual(self.http("POST", "/portal/assistant/approve",
+                                   form={**approval, "csrf": other_csrf}, cookie=other_cookie)[0], 404)
+        self.assertEqual(self.http("POST", "/portal/assistant/approve",
+                                   form={**approval, "approval_code": "wrong"}, cookie=cookie)[0], 400)
+        for _ in range(2):
+            self.assertEqual(self.http("POST", "/portal/assistant/approve", form=approval, cookie=cookie)[0], 303)
+        self.assertEqual(self.request("GET", setup, agent)[1]["status"], "connected")
+        self.assertEqual(self.request("GET", setup, intruder)[0], 403)
+        self.assertEqual(self.request("GET", "/v1/agent/device", agent)[1]["device_name"], "Kitchen")
+        self.assertNotIn(agent.encode(), self.http("GET", path, cookie=cookie)[2])
+
+        with patch.object(registry.time, "time", return_value=time.time() + 601):
+            self.assertEqual(self.request("GET", setup, agent)[0], 404)
+            self.assertEqual(self.request("GET", "/v1/agent/device", agent)[0], 200)
+        self.assertEqual(self.cli("revoke-agents", "tablet-id").returncode, 0)
+        self.assertEqual(self.request("GET", "/v1/agent/device", agent)[0], 401)
+
     def test_agent_scope_idempotency_and_device_reports(self):
         tablet = self.cli("register", "kitchen").stdout.strip()
         other_tablet = self.cli("register", "office").stdout.strip()
