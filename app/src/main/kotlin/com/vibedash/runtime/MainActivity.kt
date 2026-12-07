@@ -2,10 +2,12 @@ package com.vibedash.runtime
 
 import android.annotation.SuppressLint
 import android.app.Activity
+import android.app.AlertDialog
 import android.graphics.Bitmap
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
+import android.os.SystemClock
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
@@ -24,6 +26,7 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.LinearLayout
 import android.widget.TextView
+import android.widget.Toast
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import java.util.concurrent.Executors
@@ -46,11 +49,23 @@ class MainActivity : Activity() {
         val view: WebView,
         val assignment: DeviceRegistry.State.Assigned,
         val restoring: Boolean,
+        val refreshing: Boolean,
+        val manual: Boolean,
     ) {
         var timeout: Runnable? = null
     }
 
     private lateinit var screen: FrameLayout
+    private lateinit var controls: LinearLayout
+    private lateinit var refreshButton: Button
+    private lateinit var refreshSettings: Button
+    private var foreground = false
+    private var checkingRefresh = false
+    private var lastLoadAt = 0L
+    private val autoRefresh = Runnable {
+        val page = displayedPage
+        if (foreground && page != null && loadingPage == null && !checkingRefresh) reloadHostedPage(page)
+    }
     private var displayedPage: Page? = null
     private var loadingPage: Page? = null
     private var statusView: View? = null
@@ -62,12 +77,34 @@ class MainActivity : Activity() {
     private var pollGeneration = 0
     private var lastDeviceState: DeviceRegistry.State? = null
     private val assignments by lazy { getSharedPreferences("assignments", MODE_PRIVATE) }
+    private val refreshPreferences by lazy { getSharedPreferences("refresh", MODE_PRIVATE) }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         screen = FrameLayout(this)
-        setContentView(screen)
+        refreshButton = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            setText(R.string.refresh_now)
+            setOnClickListener { refreshNow() }
+        }
+        refreshSettings = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            setText(R.string.refresh_settings)
+            setOnClickListener { showRefreshSettings() }
+        }
+        controls = LinearLayout(this).apply {
+            gravity = Gravity.END
+            visibility = View.GONE
+            setBackgroundColor(Color.rgb(25, 47, 41))
+            addView(refreshButton)
+            addView(refreshSettings)
+        }
+        setContentView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(screen, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(controls, LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+            ))
+        })
 
         val config = runCatching { DeviceRegistry.fromConfiguration(this) }
         if (config.isFailure) {
@@ -96,63 +133,152 @@ class MainActivity : Activity() {
 
     override fun onStart() {
         super.onStart()
+        foreground = true
         startPolling()
+        scheduleAutoRefresh()
     }
 
     private fun startPolling() {
         val device = registry ?: return
         val generation = ++pollGeneration
-        pollTask = pollExecutor.scheduleWithFixedDelay({
-            pendingReport.get()?.let { report ->
-                runCatching { device.report(report) }.onSuccess {
-                    pendingReport.compareAndSet(report, null)
-                }
-            }
-            val result = runCatching { device.fetchState(displayedDeploymentId.get()) }
-            runOnUiThread {
-                if (generation != pollGeneration) return@runOnUiThread
-                result.onSuccess { state ->
-                    if (state != lastDeviceState) {
-                        lastDeviceState = state
-                        when (state) {
-                            is DeviceRegistry.State.Pairing -> {
-                                clearAssignment(device)
-                                showPairing(device, state.code)
-                            }
-                            is DeviceRegistry.State.Assigned -> {
-                                if (state.url == null) {
-                                    clearAssignment(device)
-                                    showStatus(R.string.waiting_for_assignment, heading = R.string.tablet_paired_heading)
-                                } else {
-                                    loadDesired()
-                                }
-                            }
-                            DeviceRegistry.State.Unpaired -> {
-                                clearAssignment(device)
-                                val replacement = runCatching { device.renewIdentity(this) }.getOrNull()
-                                pollTask?.cancel(true)
-                                pollTask = null
-                                registry = replacement
-                                if (replacement == null) {
-                                    showStatus(R.string.device_unpaired)
-                                } else {
-                                    lastDeviceState = null
-                                    showStatus(R.string.connecting_to_registry)
-                                    startPolling()
-                                }
-                            }
-                        }
-                    }
-                }.onFailure {
-                    if (displayedPage == null && loadingPage == null && lastDeviceState == null) {
-                        showStatus(R.string.registry_unavailable)
-                    }
-                }
-            }
-        }, 0, 15, TimeUnit.SECONDS)
+        pollTask = pollExecutor.scheduleWithFixedDelay(
+            { pollDevice(device, generation) }, 0, 15, TimeUnit.SECONDS,
+        )
     }
 
-    private fun loadDesired() {
+    private fun pollDevice(device: DeviceRegistry, generation: Int, manual: Boolean = false) {
+        pendingReport.get()?.let { report ->
+            runCatching { device.report(report) }.onSuccess {
+                pendingReport.compareAndSet(report, null)
+            }
+        }
+        val result = runCatching { device.fetchState(displayedDeploymentId.get()) }
+        runOnUiThread {
+            if (generation != pollGeneration) return@runOnUiThread
+            if (manual) checkingRefresh = false
+            result.onSuccess { state ->
+                applyDeviceState(device, state, manual)
+                if (manual && state is DeviceRegistry.State.Assigned && state.url != null && loadingPage == null) {
+                    val page = displayedPage
+                    if (page?.assignment != state) {
+                        openPage(state, manual = true)
+                    } else if (device.isManagedDashboard(state.url)) {
+                        refreshNotice(R.string.latest_snapshot)
+                    } else {
+                        reloadHostedPage(page, manual = true)
+                    }
+                }
+            }.onFailure {
+                if (manual) {
+                    refreshNotice(R.string.refresh_check_failed)
+                } else if (displayedPage == null && loadingPage == null && lastDeviceState == null) {
+                    showStatus(R.string.registry_unavailable)
+                }
+            }
+            if (manual) {
+                updateRefreshControls()
+                scheduleAutoRefresh()
+            }
+        }
+    }
+
+    private fun applyDeviceState(device: DeviceRegistry, state: DeviceRegistry.State, manual: Boolean) {
+        if (state == lastDeviceState) return
+        lastDeviceState = state
+        when (state) {
+            is DeviceRegistry.State.Pairing -> {
+                clearAssignment(device)
+                showPairing(device, state.code)
+            }
+            is DeviceRegistry.State.Assigned -> {
+                if (state.url == null) {
+                    clearAssignment(device)
+                    showStatus(R.string.waiting_for_assignment, heading = R.string.tablet_paired_heading)
+                } else {
+                    loadDesired(manual)
+                }
+            }
+            DeviceRegistry.State.Unpaired -> {
+                clearAssignment(device)
+                registry = runCatching { device.renewIdentity(this) }.getOrNull()
+                pollTask?.cancel(true)
+                pollTask = null
+                if (registry == null) {
+                    showStatus(R.string.device_unpaired)
+                } else {
+                    lastDeviceState = null
+                    showStatus(R.string.connecting_to_registry)
+                    startPolling()
+                }
+            }
+        }
+    }
+
+    private fun refreshNow() {
+        val page = displayedPage ?: return
+        if (loadingPage != null || checkingRefresh) return
+        val device = registry
+        if (device == null) {
+            reloadHostedPage(page, manual = true)
+        } else {
+            checkingRefresh = true
+            updateRefreshControls()
+            val generation = pollGeneration
+            pollExecutor.execute { pollDevice(device, generation, manual = true) }
+        }
+    }
+
+    private fun reloadHostedPage(page: Page, manual: Boolean = false) {
+        val url = requireNotNull(page.assignment.url)
+        if (registry?.isManagedDashboard(url) == true) return
+        val current = page.view.url?.let(DeviceRegistry::parseAppUrl)
+        val destination = current?.takeIf { it.host.equals(url.host, ignoreCase = true) } ?: url
+        openPage(page.assignment, refreshing = true, manual = manual, destination = destination)
+    }
+
+    private fun refreshKey(url: Uri): String = "${registry?.cacheKey.orEmpty()}:$url"
+
+    private fun refreshInterval(url: Uri): Int = refreshPreferences.getInt(refreshKey(url), 0)
+
+    private fun showRefreshSettings() {
+        val url = displayedPage?.assignment?.url ?: return
+        val key = refreshKey(url)
+        val selected = REFRESH_MINUTES.indexOf(refreshPreferences.getInt(key, 0)).coerceAtLeast(0)
+        AlertDialog.Builder(this)
+            .setTitle(R.string.refresh_settings)
+            .setSingleChoiceItems(R.array.refresh_intervals, selected) { dialog, which ->
+                refreshPreferences.edit().putInt(key, REFRESH_MINUTES[which]).apply()
+                scheduleAutoRefresh()
+                dialog.dismiss()
+            }
+            .setNegativeButton(android.R.string.cancel, null)
+            .show()
+    }
+
+    private fun scheduleAutoRefresh() {
+        screen.removeCallbacks(autoRefresh)
+        val url = displayedPage?.assignment?.url ?: return
+        if (!foreground || loadingPage != null || checkingRefresh || registry?.isManagedDashboard(url) == true) return
+        val minutes = refreshInterval(url)
+        if (minutes > 0) {
+            val elapsed = SystemClock.elapsedRealtime() - lastLoadAt
+            val remaining = TimeUnit.MINUTES.toMillis(minutes.toLong()) - elapsed
+            screen.postDelayed(autoRefresh, remaining.coerceAtLeast(0))
+        }
+    }
+
+    private fun updateRefreshControls() {
+        val url = displayedPage?.assignment?.url
+        controls.visibility = if (url == null) View.GONE else View.VISIBLE
+        refreshButton.isEnabled = loadingPage == null && !checkingRefresh
+        refreshSettings.visibility = if (url != null && registry?.isManagedDashboard(url) != true) View.VISIBLE else View.GONE
+    }
+
+    private fun refreshNotice(message: Int) {
+        Toast.makeText(this, message, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun loadDesired(manual: Boolean = false) {
         val assignment = lastDeviceState as? DeviceRegistry.State.Assigned ?: return
         if (assignment.url == null || loadingPage?.restoring == true ||
             loadingPage?.assignment == assignment
@@ -160,8 +286,10 @@ class MainActivity : Activity() {
 
         if (displayedPage?.assignment == assignment) {
             discardLoadingPage()
+            updateRefreshControls()
+            scheduleAutoRefresh()
         } else {
-            openPage(assignment)
+            openPage(assignment, manual = manual)
         }
     }
 
@@ -173,9 +301,15 @@ class MainActivity : Activity() {
         val previous = displayedPage
         displayedPage = null
         previous?.let(::dispose)
+        updateRefreshControls()
+        scheduleAutoRefresh()
     }
 
     override fun onStop() {
+        foreground = false
+        checkingRefresh = false
+        screen.removeCallbacks(autoRefresh)
+        updateRefreshControls()
         pollGeneration++
         pollTask?.cancel(true)
         pollTask = null
@@ -215,13 +349,18 @@ class MainActivity : Activity() {
         assignment: DeviceRegistry.State.Assigned,
         restoring: Boolean = false,
         savedState: Bundle? = null,
+        refreshing: Boolean = false,
+        manual: Boolean = false,
+        destination: Uri = requireNotNull(assignment.url),
     ) {
-        val target = requireNotNull(assignment.url)
+        val target = destination
         val dashboardHeaders = registry?.dashboardHeaders(target)
         discardLoadingPage()
         val view = WebView(this)
-        val page = Page(view, assignment, restoring)
+        val page = Page(view, assignment, restoring, refreshing, manual)
         loadingPage = page
+        updateRefreshControls()
+        scheduleAutoRefresh()
         view.setBackgroundColor(Color.WHITE)
         view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         view.isFocusable = false
@@ -231,6 +370,7 @@ class MainActivity : Activity() {
             allowFileAccess = false
             allowContentAccess = false
             mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+            if (refreshing) cacheMode = WebSettings.LOAD_NO_CACHE
         }
 
         fun matchesOrigin(url: Uri): Boolean =
@@ -313,6 +453,7 @@ class MainActivity : Activity() {
         loadingPage = null
         val previous = displayedPage
         displayedPage = page
+        lastLoadAt = SystemClock.elapsedRealtime()
         displayedDeploymentId.set(page.assignment.deploymentId)
         previous?.let(::dispose)
         statusView?.let(screen::removeView)
@@ -325,8 +466,11 @@ class MainActivity : Activity() {
                 .putString("${device.cacheKey}:deployment", page.assignment.deploymentId)
                 .apply()
         }
-        report(page, "active")
+        if (!page.refreshing) report(page, "active")
+        if (page.manual) refreshNotice(R.string.screen_refreshed)
         if (page.restoring) loadDesired()
+        updateRefreshControls()
+        scheduleAutoRefresh()
     }
 
     private fun failPage(page: Page, failure: LoadFailure) {
@@ -337,11 +481,15 @@ class MainActivity : Activity() {
             displayedDeploymentId.set(null)
         }
         dispose(page)
-        report(page, "failed", failure.code)
+        if (!page.refreshing || displayedPage == null) report(page, "failed", failure.code)
+        if (page.refreshing) lastLoadAt = SystemClock.elapsedRealtime()
+        if (page.manual && displayedPage != null) refreshNotice(R.string.refresh_failed)
         if (displayedPage == null) {
             showStatus(failure.message, retry = page.assignment.takeIf { loadingPage == null })
         }
         if (page.restoring && lastDeviceState != page.assignment) loadDesired()
+        updateRefreshControls()
+        scheduleAutoRefresh()
     }
 
     private fun report(page: Page, status: String, failureReason: String? = null) {
@@ -458,6 +606,7 @@ class MainActivity : Activity() {
             })()
         """.trimIndent()
 
+        val REFRESH_MINUTES = intArrayOf(0, 1, 5, 15, 60, 1440)
         val DEMO_URL: Uri = Uri.parse("https://en.wikipedia.org/wiki/Calendar")
     }
 }

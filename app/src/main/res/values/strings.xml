@@ -16,4 +16,18 @@
     <string name="pairing_qr">QR code for the VibeDash pairing portal</string>
     <string name="dashboard_download">The host sent a download instead of a web page.</string>
     <string name="dashboard_empty">The dashboard opened without visible content.</string>
+    <string name="refresh_now">Refresh</string>
+    <string name="refresh_settings">Auto-refresh</string>
+    <string name="screen_refreshed">Screen refreshed.</string>
+    <string name="latest_snapshot">You’re showing the latest published version.</string>
+    <string name="refresh_check_failed">Couldn’t check VibeDash for updates. The current screen is still here.</string>
+    <string name="refresh_failed">Couldn’t refresh. The previous screen is still here.</string>
+    <string-array name="refresh_intervals">
+        <item>Off</item>
+        <item>Every minute</item>
+        <item>Every 5 minutes</item>
+        <item>Every 15 minutes</item>
+        <item>Every hour</item>
+        <item>Every 24 hours</item>
+    </string-array>
 </resources>

@@ -47,6 +47,12 @@ You can also open `/portal` on the same HTTPS origin and type the displayed code
 
 The app polls immediately when opened and waits 15 seconds between subsequent polls. Assign one URL and confirm it loads before assigning a second. With the tablet offline, confirm polling preserves the current page, then reconnect and check that the new assignment arrives.
 
+### Refresh the screen
+
+Tap **Refresh** on the tablet to check VibeDash for an assignment and reload the current hosted page if its assignment has not changed. For a VibeDash-published snapshot, Refresh checks for a newer published version. Source collection still belongs to the process that publishes that snapshot.
+
+For hosted pages, **Auto-refresh** can reload the page every minute, every 5 or 15 minutes, hourly, or every 24 hours while the app is open. The setting is off by default and saved for that dashboard URL on that tablet. VibeDash keeps the working page visible if a refresh fails. A reload does not verify that an upstream source has newer data.
+
 When a page is already visible, Android keeps it on screen and interactive while the update loads. A failed update leaves that page in place and reports the new deployment as failed. After an app restart, VibeDash tries the last confirmed URL first. The hosted page must still be reachable to reload it.
 
 For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` and use `claim YOUR_CODE kitchen` and `assign kitchen https://en.wikipedia.org/wiki/Calendar` with `registry.py`.
