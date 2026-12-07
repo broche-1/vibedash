@@ -15,7 +15,7 @@ import unittest
 from unittest.mock import patch
 from urllib.parse import urlencode
 
-from control_plane import portal_auth, registry
+from control_plane import media, portal_auth, registry
 
 
 class RegistryPairingTest(unittest.TestCase):
@@ -39,7 +39,7 @@ class RegistryPairingTest(unittest.TestCase):
         status, headers, body = self.http(method, path, f"Bearer {token}")
         return status, json.loads(body) if b"application/json" in headers else None
 
-    def http(self, method, path, auth="", form=None, data=None, cookie=None, displayed=None):
+    def http(self, method, path, auth="", form=None, data=None, cookie=None, displayed=None, *, binary=None, extra=""):
         headers = f"{method} {path} HTTP/1.0\r\nAuthorization: {auth}\r\n"
         if displayed is not None:
             headers += f"{registry.DISPLAY_HEADER}: {displayed}\r\n"
@@ -52,7 +52,10 @@ class RegistryPairingTest(unittest.TestCase):
         if data is not None:
             body = json.dumps(data).encode()
             headers += f"Content-Type: application/json\r\nContent-Length: {len(body)}\r\n"
-        wire = headers.encode() + b"\r\n" + body
+        if binary is not None:
+            body, content_type = binary
+            headers += f"Content-Type: {content_type}\r\nContent-Length: {len(body)}\r\n"
+        wire = (headers + extra).encode() + b"\r\n" + body
 
         class Handler(self.handler):
             def setup(self):
@@ -327,6 +330,73 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {tablet}", data=report)[0], 200)
         status, result = publish(draft)
         self.assertEqual((status, result["status"], result["failure_reason"]), (202, "failed", "dashboard_empty"))
+
+    def test_private_binary_media_publish_download_preview_and_rollback(self):
+        settings = portal_auth.GoogleSignIn("client", "secret", "https://registry.example.com")
+        with patch.object(registry, "ThreadingHTTPServer") as server:
+            registry.serve(self.db, "127.0.0.1", 0, google_signin=settings)
+            self.handler = server.call_args.args[1]
+
+        tablet = self.cli("register", "kitchen").stdout.strip()
+        other_tablet = self.cli("register", "office").stdout.strip()
+        agent = self.cli("grant-agent", "kitchen").stdout.strip()
+        identifier = "a" * 32
+        payload = b"\x00\x00\x00\x18ftypisom\x00\x00\x00\x00fixture"
+        publish_path = media.AGENT_PATH + identifier
+        download_path = media.DEVICE_PATH + identifier + ".mp4"
+
+        def upload(token, body=payload, content_type="video/mp4"):
+            status, _, result = self.http("PUT", publish_path, f"Bearer {token}", binary=(body, content_type))
+            return status, json.loads(result)
+
+        self.assertEqual(upload(tablet)[0], 401)
+        self.assertEqual(upload(agent, content_type="text/html")[0], 415)
+        self.assertEqual(upload(agent, body=b"not an mp4")[0], 400)
+        with patch.object(media, "MAX_BYTES", 16):
+            self.assertEqual(upload(agent)[0], 413)
+        with patch.object(media, "TABLET_QUOTA", 1):
+            self.assertEqual(upload(agent)[0], 507)
+        self.assertEqual(self.assignment(tablet), (200, {"url": None}))
+        status, release = upload(agent)
+        self.assertEqual(status, 202)
+        self.assertEqual(release, {"id": identifier, "url": settings.origin + download_path,
+                                   "status": "pending", "current": True})
+        self.assertEqual(upload(agent), (202, release))
+        self.assertEqual(upload(agent, payload + b"different")[0], 409)
+
+        self.assertEqual(self.http("GET", download_path)[0], 401)
+        for unauthorized in (agent, other_tablet):
+            self.assertEqual(self.http("GET", download_path, f"Bearer {unauthorized}")[0], 404)
+        status, headers, body = self.http("GET", download_path, f"Bearer {tablet}", extra="Range: bytes=4-7\r\n")
+        self.assertEqual((status, body), (206, b"ftyp"))
+        self.assertIn(b"Content-Range: bytes 4-7/", headers)
+        self.assertEqual(self.http("GET", download_path, f"Bearer {tablet}", extra="Range: bytes=999-\r\n")[0], 416)
+        status, _, body = self.http("GET", download_path, f"Bearer {tablet}")
+        self.assertEqual((status, body), (200, payload))
+
+        with closing(registry.connect(self.db)) as db, db:
+            db.execute("INSERT INTO device_owners VALUES (?, ?, ?)", ("kitchen", "owner", "Kitchen"))
+            session = secrets.token_urlsafe(32)
+            db.execute("INSERT INTO portal_sessions VALUES (?, ?, ?)",
+                       (registry.token_hash(session), "owner", int(time.time()) + 3600))
+        cookie = f"{portal_auth.SESSION_COOKIE}={session}"
+        preview = f"/portal/preview?device=kitchen&release={identifier}"
+        self.assertEqual(self.http("GET", preview, cookie=cookie)[0], 404)
+        self.http("GET", "/v1/device/assignment", f"Bearer {tablet}", displayed=identifier)
+        self.assertEqual(self.http("GET", preview, cookie=cookie)[2], payload)
+        self.assertIn(b"<video ", self.http("GET", "/portal", cookie=cookie)[2])
+
+        report = {"id": identifier, "status": "active"}
+        self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {tablet}", data=report)[0], 200)
+        self.assertEqual(self.cli("assign", "kitchen", "https://example.com/another").returncode, 0)
+        current = self.assignment(tablet)[1]["deployment_id"]
+        rollback = {"id": "b" * 32, "target_id": identifier, "current_id": current}
+        status, _, body = self.http("POST", "/v1/agent/rollback", f"Bearer {agent}", data=rollback)
+        self.assertEqual(status, 202)
+        self.assertEqual(json.loads(body)["url"], release["url"])
+        with closing(registry.connect(self.db)) as db, db:
+            registry.unpair_device(db, "kitchen")
+            self.assertEqual(db.execute("SELECT COUNT(*) FROM media_releases").fetchone()[0], 0)
 
     def test_agent_scope_idempotency_and_device_reports(self):
         tablet = self.cli("register", "kitchen").stdout.strip()

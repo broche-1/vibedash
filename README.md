@@ -91,6 +91,21 @@ curl -fsS "$REGISTRY/v1/agent/publish" \
 
 Publishing hosts and assigns one immutable release in a single request. The returned HTML URL requires the paired tablet's credential. If the request times out, retry with the same ID and exactly the same HTML. To edit the dashboard, publish with a new ID. Check deployment status as usual and confirm `health.displayed.id` from `GET /v1/agent/device` matches the release before telling the user it’s on screen. Managed publishing requires the updated Android build.
 
+### Publish a private image or video loop
+
+Use the HTTPS registry origin from the assistant connection. Preview the artwork with the household and confirm the target tablet and what it will replace before uploading. The upload creates a deployment immediately. Confirm the target with `GET /v1/agent/device` first.
+
+```sh
+deployment_id="$(python3 -c 'import uuid; print(uuid.uuid4().hex)')"
+curl -fsS --upload-file portrait.mp4 \
+  -H "Authorization: Bearer $VIBEDASH_AGENT_TOKEN" \
+  -H 'Content-Type: video/mp4' "$REGISTRY/v1/agent/media/$deployment_id"
+```
+
+Use `PUT` with the binary file, its `Content-Type`, and `Content-Length`. Supported files are JPEG, PNG, WebP, and MP4 up to 24 MiB per release. Use a short H.264 MP4 for reliable playback across supported devices. The Android player loops video silently and fits it to the screen. JPEG, PNG, and WebP display as still artwork. Tap the artwork to reveal the refresh controls. Use a new deployment ID for a new file, and resend the identical file and ID on a retry. The tablet can use its private cached media after a restart. Unpairing removes that tablet's media from VibeDash.
+
+This route is available directly on the customer registry, which stores the media on its persistent disk. Use the updated Android app to play it. As with other releases, poll `GET /v1/agent/deployments/{id}` and confirm the same ID is reported on screen. The player confirms a video only after it renders a frame. If decoding or download fails during a new assignment, the previous screen stays visible. The signed-in portal previews the artwork the tablet last reported.
+
 ### Assign an existing HTTPS app
 
 The portal also offers manual tokens under **Device access**. For a bench registry, the following command prints the token once. Pass the token to the agent through a secret configuration value.

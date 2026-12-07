@@ -30,4 +30,7 @@
         <item>Every hour</item>
         <item>Every 24 hours</item>
     </string-array>
+    <string name="artwork_controls">Artwork. Tap to show refresh controls.</string>
+    <string name="media_download_failed">VibeDash couldn’t download the artwork. Check Wi-Fi and try again.</string>
+    <string name="media_decode_failed">This artwork file couldn’t be displayed.</string>
 </resources>

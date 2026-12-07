@@ -15,14 +15,16 @@ import re
 import secrets
 import sqlite3
 from string import Template
+from tempfile import TemporaryFile
 import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, portal_auth
+    from . import agent_connect, media, portal_auth
 else:
     import agent_connect
+    import media
     import portal_auth
 
 token_hash = portal_auth.token_hash
@@ -43,6 +45,8 @@ DEPLOYMENT_FAILURES = {
     "renderer_exited": "The WebView renderer exited",
     "download_response": "The host sent a download instead of a web page",
     "dashboard_empty": "The dashboard opened without visible content",
+    "media_download": "The tablet could not download the artwork",
+    "media_decode": "The tablet could not play or display the artwork",
     "load_timeout": "The page did not become visible in time",
 }
 
@@ -134,6 +138,7 @@ def connect(path):
             )
         """)
         agent_connect.initialize(db)
+        media.initialize(db)
     return db
 
 
@@ -304,6 +309,7 @@ def unpair_device(db, device_id):
     db.execute("DELETE FROM rollback_sources WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployment_failures WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM dashboard_releases WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM media_releases WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployments WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_owners WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM devices WHERE id = ?", (device_id,))
@@ -312,6 +318,9 @@ def unpair_device(db, device_id):
 def serve(path, host, port, portal_password=None, google_signin=None):
     if portal_password is not None and google_signin is not None:
         raise ValueError("Configure either the bench operator or customer accounts.")
+    # Media previews can hold a read transaction while streaming to a slow client.
+    with closing(connect(path)) as db:
+        db.execute("PRAGMA journal_mode=WAL").fetchone()
     csrf = secrets.token_urlsafe(32)
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
@@ -322,6 +331,119 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if scheme.lower() == "bearer" and re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
                 return token
             return None
+
+        def do_PUT(self):
+            match = media.UPLOAD_ROUTE.fullmatch(self.path)
+            if google_signin and match:
+                self.publish_media(match[1])
+            else:
+                self.send_error(404)
+
+        def publish_media(self, identifier):
+            token = self.bearer_token()
+            if token is None:
+                self.send_json(401, {"error": "A VibeDash agent credential is required."})
+                return
+            digest = token_hash(token)
+            with closing(connect(path)) as db:
+                agent = db.execute("SELECT device_id FROM agent_credentials WHERE token_hash = ?", (digest,)).fetchone()
+            if not agent:
+                self.send_json(401, {"error": "Invalid agent credential."})
+                return
+            extension = media.EXTENSIONS.get(self.headers.get_content_type())
+            if not extension:
+                self.send_json(415, {"error": "Use JPEG, PNG, WebP, or MP4."})
+                return
+            length = self.headers.get("Content-Length", "")
+            if self.headers.get("Transfer-Encoding") or not re.fullmatch(r"[1-9][0-9]{0,8}", length):
+                self.send_json(400, {"error": "Send the binary file with Content-Length."})
+                return
+            length = int(length)
+            if length > media.MAX_BYTES:
+                self.send_json(413, {"error": "Media releases are limited to 24 MiB."})
+                return
+
+            with TemporaryFile() as upload:
+                try:
+                    if getattr(self, "connection", None) is not None:
+                        self.connection.settimeout(20)
+                    checksum = media.read_upload(self.rfile, upload, length, extension)
+                except (ValueError, TimeoutError) as error:
+                    self.send_json(400, {"error": str(error)})
+                    return
+                try:
+                    with closing(connect(path)) as db, db:
+                        db.execute("BEGIN IMMEDIATE")
+                        agent = db.execute("SELECT device_id FROM agent_credentials WHERE token_hash = ?", (digest,)).fetchone()
+                        if not agent:
+                            self.send_json(401, {"error": "Invalid agent credential."})
+                            return
+                        device_id = agent[0]
+                        url = google_signin.origin.rstrip("/") + media.DEVICE_PATH + f"{identifier}.{extension}"
+                        existing = deployment(db, device_id, identifier)
+                        if existing and (existing["url"] != url or existing.get("rollback_of") or not db.execute(
+                            "SELECT 1 FROM media_releases WHERE device_id = ? AND id = ?", (device_id, identifier)
+                        ).fetchone()):
+                            raise ValueError("This deployment ID is already used for a different request.")
+                        media.save(db, device_id, identifier, extension, length, checksum, upload)
+                        result = assign_device(db, device_id, url, identifier)
+                except media.QuotaExceeded as error:
+                    self.send_json(507, {"error": str(error)})
+                    return
+                except ValueError as error:
+                    self.send_json(409, {"error": str(error)})
+                    return
+            self.send_json(202, result)
+
+        def device_media(self, identifier, extension):
+            token = self.bearer_token()
+            if token is None:
+                self.send_error(401)
+                return
+            with closing(connect(path)) as db, db:
+                db.execute("BEGIN")
+                row = db.execute("""
+                    SELECT r.rowid, r.extension, r.size FROM media_releases r
+                    JOIN devices d ON d.id = r.device_id
+                    WHERE d.token_hash = ? AND r.id = ? AND r.extension = ?
+                """, (token_hash(token), identifier, extension)).fetchone()
+                if row is None:
+                    self.send_error(404)
+                    return
+                self.send_media(db, row)
+
+        def send_media(self, db, row):
+            rowid, extension, size = row
+            requested = self.headers.get("Range")
+            try:
+                start, end = media.byte_range(requested, size)
+            except ValueError:
+                self.send_response(416)
+                self.send_header("Content-Range", f"bytes */{size}")
+                self.send_header("Cache-Control", "no-store")
+                self.send_header("Content-Length", "0")
+                self.end_headers()
+                return
+            with db.blobopen("media_releases", "content", rowid, readonly=True) as content:
+                self.send_response(206 if requested else 200)
+                self.send_header("Content-Type", media.TYPES[extension])
+                self.send_header("Content-Length", str(end - start + 1))
+                self.send_header("Accept-Ranges", "bytes")
+                self.send_header("Cache-Control", "private, no-store")
+                self.send_header("X-Content-Type-Options", "nosniff")
+                self.send_header("Cross-Origin-Resource-Policy", "same-origin")
+                if requested:
+                    self.send_header("Content-Range", f"bytes {start}-{end}/{size}")
+                self.end_headers()
+                content.seek(start)
+                remaining = end - start + 1
+                try:
+                    while remaining:
+                        chunk = content.read(min(remaining, 64 * 1024))
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
+                except (BrokenPipeError, ConnectionResetError):
+                    return
 
         def do_POST(self):
             if google_signin and (match := re.fullmatch(r"/v1/connect/([a-f0-9]{32})/start", self.path)):
@@ -384,6 +506,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if match := media.DEVICE_ROUTE.fullmatch(self.path):
+                self.device_media(*match.groups())
+                return
             if self.path.startswith(DASHBOARD_PATH) and valid_deployment_id(self.path[len(DASHBOARD_PATH):]):
                 self.dashboard_page(self.path[len(DASHBOARD_PATH):])
                 return
@@ -660,7 +785,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 policy += "img-src data:; form-action 'none';"
             else:
                 policy = policy.replace("style-src 'unsafe-inline'", "style-src 'self' 'unsafe-inline'")
-                policy += f"script-src 'self'; frame-src 'self'; form-action {form_action};"
+                policy += f"script-src 'self'; frame-src 'self'; img-src 'self'; media-src 'self'; form-action {form_action};"
             self.send_header("Content-Security-Policy", policy)
             self.end_headers()
             self.wfile.write(body)
@@ -734,6 +859,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             prefix = google_signin.origin.rstrip("/") + DASHBOARD_PATH
             return url[len(prefix):] if url.startswith(prefix) and valid_deployment_id(url[len(prefix):]) else None
 
+        def media_release(self, url):
+            if not google_signin or not url:
+                return None
+            origin = google_signin.origin.rstrip("/")
+            return media.DEVICE_ROUTE.fullmatch(url[len(origin):]) if url.startswith(origin) else None
+
         def dashboard_preview(self):
             account = self.portal_account()
             if account is None:
@@ -741,13 +872,25 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             query = parse_qs(urlsplit(self.path).query)
             device_id = query.get("device", [""])[0]
             release = query.get("release", [""])[0]
-            with closing(connect(path)) as db:
+            with closing(connect(path)) as db, db:
+                db.execute("BEGIN")
                 row = db.execute("""
                     SELECT d.url FROM deployments d
                     JOIN device_owners o ON o.device_id = d.device_id
                     JOIN device_heartbeats h ON h.device_id = d.device_id AND h.displayed_id = d.id
                     WHERE o.subject = ? AND d.device_id = ? AND d.id = ?
                 """, (account.subject, device_id, release)).fetchone()
+                artwork = self.media_release(row[0]) if row else None
+                if artwork:
+                    media_row = db.execute("""
+                        SELECT rowid, extension, size FROM media_releases
+                        WHERE device_id = ? AND id = ? AND extension = ?
+                    """, (device_id, *artwork.groups())).fetchone()
+                    if media_row is None:
+                        self.send_error(404)
+                    else:
+                        self.send_media(db, media_row)
+                    return
                 identifier = self.managed_release_id(row[0]) if row else None
                 content = db.execute("SELECT html FROM dashboard_releases WHERE device_id = ? AND id = ?",
                                      (device_id, identifier)).fetchone() if identifier else None
@@ -1028,14 +1171,22 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         <span class="pill">{health['status'].capitalize()}</span>
                         <p class="muted">Deployment status: {status_label}</p>
                       </header>""")
-                if reported and self.managed_release_id(reported["url"]) and account.subject is not None:
+                media_preview = self.media_release(reported["url"]) if reported else None
+                if reported and account.subject is not None and (media_preview or self.managed_release_id(reported["url"])):
                     preview_query = escape(urlencode({"device": device_id, "release": reported["id"]}))
+                    source = f"/portal/preview?{preview_query}"
+                    if media_preview and media_preview[2] == "mp4":
+                        preview = f'<video src="{source}" muted autoplay loop playsinline aria-label="Artwork preview"></video>'
+                    elif media_preview:
+                        preview = f'<img src="{source}" alt="Artwork on {escape(name)}">'
+                    else:
+                        preview = (f'<iframe sandbox title="Preview of {escape(name)}" src="{source}" '
+                                   'tabindex="-1"></iframe>')
                     caption = "On screen" if health["status"] == "online" else "Last reported on screen"
                     cards.append(f"""
                       <figure class="preview">
-                        <div class="preview-window"><iframe sandbox title="Preview of {escape(name)}"
-                             src="/portal/preview?{preview_query}" tabindex="-1"></iframe></div>
-                        <figcaption>{caption} · Dashboard preview</figcaption>
+                        <div class="preview-window">{preview}</div>
+                        <figcaption>{caption} · { "Artwork" if media_preview else "Dashboard" } preview</figcaption>
                       </figure>""")
                 elif reported:
                     cards.append('<p class="muted">An external page was last reported on screen.</p>')

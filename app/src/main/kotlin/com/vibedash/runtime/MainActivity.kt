@@ -4,6 +4,7 @@ import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Color
 import android.net.Uri
 import android.os.Bundle
@@ -29,7 +30,9 @@ import android.widget.TextView
 import android.widget.Toast
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
+import java.io.File
 import java.util.concurrent.Executors
+import java.util.concurrent.Future
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
@@ -42,17 +45,21 @@ class MainActivity : Activity() {
         RENDERER("renderer_exited", R.string.renderer_exited),
         DOWNLOAD("download_response", R.string.dashboard_download),
         DASHBOARD_EMPTY("dashboard_empty", R.string.dashboard_empty),
+        MEDIA_DOWNLOAD("media_download", R.string.media_download_failed),
+        MEDIA_DECODE("media_decode", R.string.media_decode_failed),
         TIMEOUT("load_timeout", R.string.load_failed),
     }
 
     private class Page(
-        val view: WebView,
+        val view: View,
         val assignment: DeviceRegistry.State.Assigned,
         val restoring: Boolean,
         val refreshing: Boolean,
         val manual: Boolean,
     ) {
         var timeout: Runnable? = null
+        var download: Future<*>? = null
+        var mediaFile: File? = null
     }
 
     private lateinit var screen: FrameLayout
@@ -60,6 +67,11 @@ class MainActivity : Activity() {
     private lateinit var refreshButton: Button
     private lateinit var refreshSettings: Button
     private var foreground = false
+    private var artworkControlsVisible = false
+    private val hideArtworkControls = Runnable {
+        artworkControlsVisible = false
+        updateRefreshControls()
+    }
     private var checkingRefresh = false
     private var lastLoadAt = 0L
     private val autoRefresh = Runnable {
@@ -72,6 +84,7 @@ class MainActivity : Activity() {
     private val pendingReport = AtomicReference<DeviceRegistry.Report?>()
     private val displayedDeploymentId = AtomicReference<String?>()
     private var registry: DeviceRegistry? = null
+    private val mediaExecutor = Executors.newSingleThreadExecutor()
     private val pollExecutor = Executors.newSingleThreadScheduledExecutor()
     private var pollTask: ScheduledFuture<*>? = null
     private var pollGeneration = 0
@@ -134,6 +147,8 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         foreground = true
+        (displayedPage?.view as? ArtworkView)?.setForeground(true)
+        (loadingPage?.view as? ArtworkView)?.setForeground(true)
         startPolling()
         scheduleAutoRefresh()
     }
@@ -162,7 +177,7 @@ class MainActivity : Activity() {
                     val page = displayedPage
                     if (page?.assignment != state) {
                         openPage(state, manual = true)
-                    } else if (device.isManagedDashboard(state.url)) {
+                    } else if (device.isManagedContent(state.url)) {
                         refreshNotice(R.string.latest_snapshot)
                     } else {
                         reloadHostedPage(page, manual = true)
@@ -230,8 +245,8 @@ class MainActivity : Activity() {
 
     private fun reloadHostedPage(page: Page, manual: Boolean = false) {
         val url = requireNotNull(page.assignment.url)
-        if (registry?.isManagedDashboard(url) == true) return
-        val current = page.view.url?.let(DeviceRegistry::parseAppUrl)
+        if (registry?.isManagedContent(url) == true) return
+        val current = (page.view as? WebView)?.url?.let(DeviceRegistry::parseAppUrl)
         val destination = current?.takeIf { it.host.equals(url.host, ignoreCase = true) } ?: url
         openPage(page.assignment, refreshing = true, manual = manual, destination = destination)
     }
@@ -258,7 +273,7 @@ class MainActivity : Activity() {
     private fun scheduleAutoRefresh() {
         screen.removeCallbacks(autoRefresh)
         val url = displayedPage?.assignment?.url ?: return
-        if (!foreground || loadingPage != null || checkingRefresh || registry?.isManagedDashboard(url) == true) return
+        if (!foreground || loadingPage != null || checkingRefresh || registry?.isManagedContent(url) == true) return
         val minutes = refreshInterval(url)
         if (minutes > 0) {
             val elapsed = SystemClock.elapsedRealtime() - lastLoadAt
@@ -269,9 +284,10 @@ class MainActivity : Activity() {
 
     private fun updateRefreshControls() {
         val url = displayedPage?.assignment?.url
-        controls.visibility = if (url == null) View.GONE else View.VISIBLE
+        val hideForArtwork = displayedPage?.view is ArtworkView && !artworkControlsVisible
+        controls.visibility = if (url == null || hideForArtwork) View.GONE else View.VISIBLE
         refreshButton.isEnabled = loadingPage == null && !checkingRefresh
-        refreshSettings.visibility = if (url != null && registry?.isManagedDashboard(url) != true) View.VISIBLE else View.GONE
+        refreshSettings.visibility = if (url != null && registry?.isManagedContent(url) != true) View.VISIBLE else View.GONE
     }
 
     private fun refreshNotice(message: Int) {
@@ -301,14 +317,20 @@ class MainActivity : Activity() {
         val previous = displayedPage
         displayedPage = null
         previous?.let(::dispose)
+        val cache = cacheDir.resolve("media/${device.cacheKey}")
+        mediaExecutor.execute { cache.deleteRecursively() }
         updateRefreshControls()
         scheduleAutoRefresh()
     }
 
     override fun onStop() {
         foreground = false
+        (displayedPage?.view as? ArtworkView)?.setForeground(false)
+        (loadingPage?.view as? ArtworkView)?.setForeground(false)
         checkingRefresh = false
         screen.removeCallbacks(autoRefresh)
+        screen.removeCallbacks(hideArtworkControls)
+        artworkControlsVisible = false
         updateRefreshControls()
         pollGeneration++
         pollTask?.cancel(true)
@@ -331,12 +353,13 @@ class MainActivity : Activity() {
         displayedPage?.let {
             outState.putString("pageUrl", it.assignment.url.toString())
             outState.putString("pageId", it.assignment.deploymentId)
-            it.view.saveState(outState)
+            (it.view as? WebView)?.saveState(outState)
         }
     }
 
     override fun onDestroy() {
         pollExecutor.shutdownNow()
+        mediaExecutor.shutdownNow()
         discardLoadingPage()
         val previous = displayedPage
         displayedPage = null
@@ -353,6 +376,11 @@ class MainActivity : Activity() {
         manual: Boolean = false,
         destination: Uri = requireNotNull(assignment.url),
     ) {
+        val device = registry
+        if (device != null && device.mediaFileName(destination) != null) {
+            openArtwork(device, assignment, destination, restoring, manual)
+            return
+        }
         val target = destination
         val dashboardHeaders = registry?.dashboardHeaders(target)
         discardLoadingPage()
@@ -434,17 +462,75 @@ class MainActivity : Activity() {
         }
 
         // Keep the candidate attached and drawing under the current page until it is ready.
-        screen.addView(view, 0, FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
-        ))
-        val timeout = Runnable { if (loadingPage === page) failPage(page, LoadFailure.TIMEOUT) }
-        page.timeout = timeout
-        view.postDelayed(timeout, 25_000)
+        attachCandidate(page, 25_000)
         if (dashboardHeaders != null) {
             view.loadUrl(target.toString(), dashboardHeaders)
         } else if (savedState == null || view.restoreState(savedState) == null) {
             view.loadUrl(target.toString())
         }
+    }
+
+    private fun attachCandidate(page: Page, timeoutMillis: Long) {
+        screen.addView(page.view, 0, FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
+        ))
+        val timeout = Runnable { if (loadingPage === page) failPage(page, LoadFailure.TIMEOUT) }
+        page.timeout = timeout
+        page.view.postDelayed(timeout, timeoutMillis)
+    }
+
+    private fun openArtwork(
+        device: DeviceRegistry,
+        assignment: DeviceRegistry.State.Assigned,
+        url: Uri,
+        restoring: Boolean,
+        manual: Boolean,
+    ) {
+        discardLoadingPage()
+        val view = ArtworkView(this)
+        view.contentDescription = getString(R.string.artwork_controls)
+        val page = Page(view, assignment, restoring, refreshing = false, manual = manual)
+        view.setOnClickListener {
+            if (displayedPage === page) {
+                artworkControlsVisible = true
+                updateRefreshControls()
+                screen.removeCallbacks(hideArtworkControls)
+                screen.postDelayed(hideArtworkControls, 8_000)
+            }
+        }
+        loadingPage = page
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        view.setForeground(foreground)
+        updateRefreshControls()
+        scheduleAutoRefresh()
+        attachCandidate(page, 90_000)
+        val cache = cacheDir.resolve("media/${device.cacheKey}")
+        page.download = mediaExecutor.submit {
+            val download = runCatching { device.downloadMedia(url, cache) }
+            val file = download.getOrNull()
+            val video = file?.extension == "mp4"
+            val image = if (file != null && !video) decodeArtwork(file) else null
+            runOnUiThread {
+                if (loadingPage !== page) return@runOnUiThread
+                page.mediaFile = file
+                val ready = { if (loadingPage === page) revealPage(page) }
+                when {
+                    file == null -> failPage(page, LoadFailure.MEDIA_DOWNLOAD)
+                    video -> view.showLoop(file, ready) { failPage(page, LoadFailure.MEDIA_DECODE) }
+                    image != null -> view.showImage(image, ready)
+                    else -> failPage(page, LoadFailure.MEDIA_DECODE)
+                }
+            }
+        }
+    }
+
+    private fun decodeArtwork(file: File): Bitmap? {
+        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+        BitmapFactory.decodeFile(file.absolutePath, bounds)
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+        var sample = 1
+        while (bounds.outWidth / sample > 2400 || bounds.outHeight / sample > 2400) sample *= 2
+        return BitmapFactory.decodeFile(file.absolutePath, BitmapFactory.Options().apply { inSampleSize = sample })
     }
 
     private fun revealPage(page: Page) {
@@ -453,9 +539,12 @@ class MainActivity : Activity() {
         loadingPage = null
         val previous = displayedPage
         displayedPage = page
+        artworkControlsVisible = false
+        screen.removeCallbacks(hideArtworkControls)
         lastLoadAt = SystemClock.elapsedRealtime()
         displayedDeploymentId.set(page.assignment.deploymentId)
         previous?.let(::dispose)
+        pruneMediaCache(page, previous)
         statusView?.let(screen::removeView)
         statusView = null
         page.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -481,6 +570,7 @@ class MainActivity : Activity() {
             displayedDeploymentId.set(null)
         }
         dispose(page)
+        if (failure == LoadFailure.MEDIA_DECODE) page.mediaFile?.delete()
         if (!page.refreshing || displayedPage == null) report(page, "failed", failure.code)
         if (page.refreshing) lastLoadAt = SystemClock.elapsedRealtime()
         if (page.manual && displayedPage != null) refreshNotice(R.string.refresh_failed)
@@ -572,8 +662,19 @@ class MainActivity : Activity() {
 
     private fun dispose(page: Page) {
         page.timeout?.let { page.view.removeCallbacks(it) }
+        page.download?.cancel(true)
         screen.removeView(page.view)
-        page.view.destroy()
+        (page.view as? ArtworkView)?.release()
+        (page.view as? WebView)?.destroy()
+    }
+
+    private fun pruneMediaCache(page: Page, previous: Page?) {
+        val device = registry ?: return
+        val keep = setOfNotNull(page.mediaFile?.name, previous?.mediaFile?.name)
+        val cache = cacheDir.resolve("media/${device.cacheKey}")
+        mediaExecutor.execute {
+            cache.listFiles()?.filter { it.extension != "part" && it.name !in keep }?.forEach { it.delete() }
+        }
     }
 
     private companion object {

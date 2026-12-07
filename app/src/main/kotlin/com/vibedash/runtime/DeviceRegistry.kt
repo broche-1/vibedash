@@ -4,10 +4,12 @@ import android.content.Context
 import android.net.Uri
 import android.util.Base64
 import org.json.JSONObject
+import java.io.File
 import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.net.ssl.HttpsURLConnection
+import java.util.concurrent.CancellationException
 
 internal class DeviceRegistry private constructor(
     private val base: URI,
@@ -39,6 +41,53 @@ internal class DeviceRegistry private constructor(
 
     fun dashboardHeaders(url: Uri): Map<String, String>? =
         if (isManagedDashboard(url)) mapOf("Authorization" to "Bearer $token") else null
+
+    fun mediaFileName(url: Uri): String? {
+        val path = url.encodedPath ?: return null
+        val match = MEDIA_PATH.matchEntire(path) ?: return null
+        if (base.resolve(path).toString() != url.toString()) return null
+        return match.groupValues[1]
+    }
+
+    fun isManagedContent(url: Uri): Boolean = isManagedDashboard(url) || mediaFileName(url) != null
+
+    fun downloadMedia(url: Uri, directory: File): File {
+        val name = requireNotNull(mediaFileName(url))
+        check(directory.isDirectory || directory.mkdirs())
+        val target = directory.resolve(name)
+        if (target.isFile && target.length() in 1..MEDIA_LIMIT) return target
+        val temporary = File.createTempFile("download-", ".part", directory)
+        val connection = base.resolve(url.encodedPath!!).toURL().openConnection() as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            check(connection.responseCode == 200)
+            val size = connection.contentLengthLong
+            check(size in 1..MEDIA_LIMIT)
+            var total = 0L
+            connection.inputStream.use { source ->
+                temporary.outputStream().use { output ->
+                    val buffer = ByteArray(64 * 1024)
+                    while (true) {
+                        if (Thread.currentThread().isInterrupted) throw CancellationException()
+                        val count = source.read(buffer)
+                        if (count < 0) break
+                        total += count
+                        check(total <= size)
+                        output.write(buffer, 0, count)
+                    }
+                }
+            }
+            check(total == size && temporary.renameTo(target))
+            return target
+        } finally {
+            connection.disconnect()
+            temporary.delete()
+        }
+    }
 
     fun fetchState(displayedId: String?): State = try {
         readState(displayedId)
@@ -125,6 +174,10 @@ internal class DeviceRegistry private constructor(
         if (canPair) withLocalIdentity(context, base, renew = true) else null
 
     companion object {
+        private val MEDIA_PATH = Regex("/v1/device/media/([a-f0-9]{32}[.](?:jpg|png|webp|mp4))")
+        private const val MEDIA_LIMIT = 24L * 1024 * 1024
+
+
         fun fromConfiguration(context: Context): DeviceRegistry? {
             val file = context.filesDir.resolve("device.json")
             val config = if (file.exists()) JSONObject(file.readText()) else null
