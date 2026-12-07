@@ -577,30 +577,37 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        // Managed releases are static. Confirm that readable text occupies space in the viewport.
+        // Managed releases may be text dashboards or artwork with no visible captions.
         val DASHBOARD_CONTENT_CHECK = """
             (() => {
                 if (!document.body) return false;
+
+                function isVisible(element) {
+                    if (getComputedStyle(element).visibility !== 'visible') return false;
+                    for (let ancestor = element; ancestor; ancestor = ancestor.parentElement) {
+                        if (getComputedStyle(ancestor).opacity === '0') return false;
+                    }
+                    return true;
+                }
+
+                function intersectsViewport(rect) {
+                    return rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
+                        rect.top < innerHeight && rect.left < innerWidth;
+                }
+
+                for (const image of document.images) {
+                    if (image.complete && image.naturalWidth > 0 && image.naturalHeight > 0 &&
+                        isVisible(image) && intersectsViewport(image.getBoundingClientRect())) return true;
+                }
+
                 const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
                 const range = document.createRange();
                 for (let node = walker.nextNode(); node; node = walker.nextNode()) {
                     if (!node.textContent.trim()) continue;
                     const parent = node.parentElement;
-                    if (parent.closest('script, style, noscript, template')) continue;
-                    if (getComputedStyle(parent).visibility !== 'visible') continue;
-                    let visible = true;
-                    for (let element = parent; element; element = element.parentElement) {
-                        if (getComputedStyle(element).opacity === '0') {
-                            visible = false;
-                            break;
-                        }
-                    }
-                    if (!visible) continue;
+                    if (parent.closest('script, style, noscript, template') || !isVisible(parent)) continue;
                     range.selectNodeContents(node);
-                    if (Array.from(range.getClientRects()).some(rect =>
-                        rect.width > 0 && rect.height > 0 && rect.bottom > 0 && rect.right > 0 &&
-                        rect.top < innerHeight && rect.left < innerWidth
-                    )) return true;
+                    if (Array.from(range.getClientRects()).some(intersectsViewport)) return true;
                 }
                 return false;
             })()
