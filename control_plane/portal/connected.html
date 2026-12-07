@@ -3,7 +3,8 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>$assistant connected · VibeDash</title>
+  <title>$heading · VibeDash</title>
+  <script src="/portal/starters.js" defer></script>
   <style>
     :root { color-scheme: light; font: 17px/1.5 system-ui, sans-serif; color: #202c26; background: #f7f6ef; }
     * { box-sizing: border-box; }
@@ -15,20 +16,64 @@
     header { display: grid; gap: .6rem; margin-top: 1.25rem; }
     section { display: grid; gap: .75rem; margin-top: 1.2rem; padding: 1rem; border: 1px solid #d8ded3; border-radius: .75rem; background: white; }
     a { color: #21543f; text-underline-offset: .15em; }
-    section .button { justify-self: start; display: inline-block; min-height: 2.75rem; border-radius: .45rem; padding: .5rem .75rem; font: inherit; border: 1px solid #21543f; background: #21543f; color: white; text-decoration: none; cursor: pointer; }
+    button, .button { display: inline-block; min-height: 2.75rem; border-radius: .45rem; padding: .5rem .75rem; font: inherit; border: 1px solid #21543f; background: #21543f; color: white; text-decoration: none; cursor: pointer; }
+    .starters { display: grid; gap: .75rem; }
+    details { border: 1px solid #d8ded3; border-radius: .55rem; padding: .85rem; }
+    summary { cursor: pointer; padding: .2rem 0; }
+    summary p { color: #48574d; margin: .2rem 0 0 1rem; }
+    .starter-body { display: grid; gap: .7rem; margin-top: .75rem; }
+    .actions { display: flex; align-items: center; flex-wrap: wrap; gap: .65rem; }
+    textarea { min-height: 7rem; width: 100%; padding: .65rem; font: inherit; font-size: .95rem; border: 1px solid #8a9c91; border-radius: .45rem; }
+    [data-feedback]:empty { display: none; }
+    [hidden] { display: none; }
   </style>
 </head>
 <body>
   <main>
     <a href="/portal">Back to my tablets</a>
     <header>
-      <h1>$assistant is connected</h1>
-      <p><strong>$device</strong> is ready. Go back to your conversation with $assistant and ask what you’d like to see on the tablet.</p>
+      <h1>$heading</h1>
+      <p>Choose what you’d like to see on <strong>$device</strong>.</p>
     </header>
-    <section aria-labelledby="example-heading">
-      <h2 id="example-heading">Try asking</h2>
-      <p>“Show a calendar on my tablet.”</p>
-      $launch
+    <section aria-labelledby="options-heading">
+      <h2 id="options-heading">Choose a dashboard</h2>
+      <p>Send the ready-made request to $assistant.</p>
+      <div class="starters">
+        <details>
+          <summary>
+            <strong>Family dashboard</strong>
+            <p>Today’s schedule, tonight’s dinner, and tomorrow’s reminders.</p>
+          </summary>
+          <div class="starter-body">
+            <a href="https://vibedash-phi.vercel.app/demos/family-dashboard.html" target="_blank" rel="noopener noreferrer">Preview Muse’s family dashboard</a>
+            <textarea aria-label="Family dashboard request" readonly>Put a family dashboard on my VibeDash tablet “$device”. If you already made one for me, keep that layout and the latest changes. Otherwise use this example: https://vibedash-phi.vercel.app/demos/family-dashboard.html. Show today’s schedule, tonight’s dinner, and tomorrow’s reminders. Label sample data and ask before connecting any personal calendar. Use the existing VibeDash connection, and tell me when the tablet confirms the dashboard is on screen.</textarea>
+            <div class="actions"><button type="button" data-copy hidden>Copy request</button>$launch</div>
+            <p data-feedback role="status"></p>
+          </div>
+        </details>
+        <details>
+          <summary>
+            <strong>Fitness dashboard</strong>
+            <p>Activity, health trends, and today’s workout.</p>
+          </summary>
+          <div class="starter-body">
+            <textarea aria-label="Fitness dashboard request" readonly>Help me set up a fitness dashboard on my VibeDash tablet “$device”. Ask which health source and metrics I want to use, such as steps, active minutes, or sleep. Confirm which metrics are okay to show on this tablet and use only data from a source I’ve approved and you can access. If no source is available, label those metrics as sample or unconnected. Include a separate Today’s Workout section. Ask for my planned workout or clearly label a suggested workout. Confirm the preview with me before publishing.</textarea>
+            <div class="actions"><button type="button" data-copy hidden>Copy request</button>$launch</div>
+            <p data-feedback role="status"></p>
+          </div>
+        </details>
+        <details>
+          <summary>
+            <strong>Loon Mountain trail report</strong>
+            <p>A ski trail map that shows what’s open, closed, or unknown.</p>
+          </summary>
+          <div class="starter-body">
+            <textarea aria-label="Loon Mountain trail report request" readonly>Build a Loon Mountain ski trail report for my VibeDash tablet “$device”. Use Loon’s official status report at https://www.loonmtn.com/mountain-report and map at https://www.loonmtn.com/mountain-maps. Use the official map if permitted, or a clearly labeled schematic. Color verified trail matches green for open, red for closed, and gray for unknown. Include a text legend, trail names, and the last report update. Mark stale or unavailable data clearly and never assume a missing trail is open. If map matches can’t be verified, show a status list beside the map. Explain how often it can refresh before publishing.</textarea>
+            <div class="actions"><button type="button" data-copy hidden>Copy request</button>$launch</div>
+            <p data-feedback role="status"></p>
+          </div>
+        </details>
+      </div>
     </section>
   </main>
 </body>

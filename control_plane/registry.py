@@ -16,7 +16,7 @@ import secrets
 import sqlite3
 from string import Template
 import time
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
@@ -407,9 +407,14 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     or re.fullmatch(r"/v1/agent/deployments/[a-f0-9]{32}", self.path)):
                 self.agent_request()
                 return
-            if self.path in ("/portal", "/portal/pair.js"):
-                if self.path == "/portal/pair.js" and (google_signin or portal_password is not None):
-                    self.send_body(200, "text/javascript; charset=utf-8", (portal_files / "pair.js").read_bytes())
+            if google_signin and urlsplit(self.path).path == "/portal/starters":
+                self.dashboard_starters()
+                return
+            if self.path in ("/portal", "/portal/pair.js", "/portal/starters.js"):
+                script = self.path in ("/portal/pair.js", "/portal/starters.js")
+                if script and (google_signin or portal_password is not None):
+                    self.send_body(200, "text/javascript; charset=utf-8",
+                                   (portal_files / self.path.rsplit("/", 1)[1]).read_bytes())
                 else:
                     account = self.portal_account()
                     if account is not None:
@@ -713,6 +718,43 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 raise ValueError
             return {key: values[0] for key, values in fields.items()}
 
+        def starter_page(self, device, heading, assistant, launch=""):
+            template = Template((portal_files / "connected.html").read_text(encoding="utf-8"))
+            page = template.substitute(
+                heading=escape(heading), device=escape(device), assistant=escape(assistant), launch=launch,
+            )
+            self.send_body(200, "text/html; charset=utf-8", page.encode("utf-8"))
+
+        def dashboard_starters(self):
+            account = self.portal_account()
+            if account is None:
+                return
+            device_id = parse_qs(urlsplit(self.path).query).get("device", [""])[0]
+            with closing(connect(path)) as db:
+                owner = db.execute("""
+                    SELECT o.name FROM device_owners o
+                    WHERE o.device_id = ? AND o.subject = ?
+                      AND EXISTS (SELECT 1 FROM agent_credentials a WHERE a.device_id = o.device_id)
+                """, (device_id, account.subject)).fetchone()
+                if owner is None:
+                    self.send_error(404)
+                    return
+                provider = db.execute("""
+                    SELECT c.provider FROM assistant_connections c
+                    JOIN agent_credentials a ON a.token_hash = c.credential_hash AND a.device_id = c.device_id
+                    WHERE c.device_id = ? AND c.approved = 1
+                    ORDER BY c.rowid DESC LIMIT 1
+                """, (device_id,)).fetchone()
+            name = agent_connect.PROVIDERS[provider[0]][0] if provider else "your assistant"
+            launch = self.assistant_launch(provider[0]) if provider else ""
+            self.starter_page(owner[0], "Dashboard ideas", name, launch)
+
+        def assistant_launch(self, provider):
+            name, _, launch = agent_connect.PROVIDERS[provider]
+            if launch:
+                return f'<a class="button" href="{launch}" target="_blank" rel="noopener noreferrer">Open {escape(name)}</a>'
+            return ""
+
         def assistant_setup(self, account, identifier, message="", status=200):
             with closing(connect(path)) as db:
                 connection = agent_connect.find(db, identifier, int(time.time()), account.subject)
@@ -720,17 +762,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if connection is None or (connection.approved and not connected):
                 self.portal_page(account, "That setup link is no longer usable. Choose your assistant again.", status=404)
                 return
-            name, instruction, launch = agent_connect.PROVIDERS[connection.provider]
-            launch_link = (
-                f'<a class="button" href="{launch}" target="_blank" rel="noopener noreferrer">Open {escape(name)}</a>'
-                if launch else ""
-            )
+            name, instruction, _ = agent_connect.PROVIDERS[connection.provider]
+            launch_link = self.assistant_launch(connection.provider)
             if connected:
-                template = Template((portal_files / "connected.html").read_text(encoding="utf-8"))
-                page = template.substitute(
-                    assistant=escape(name), device=escape(connection.device_name), launch=launch_link,
-                )
-                self.send_body(200, "text/html; charset=utf-8", page.encode("utf-8"))
+                self.starter_page(connection.device_name, f"{name} is connected", name, launch_link)
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
             prompt = "Please connect to my VibeDash screen using this setup link: " + share
@@ -949,6 +984,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                                       for key, (label, _, _) in agent_connect.PROVIDERS.items())
                     resume = (f'<a href="/portal/assistant/{pending_link}">Continue assistant setup</a>'
                               if pending_link else "")
+                    if has_agent:
+                        starter_query = urlencode({"device": device_id})
+                        cards.append(f'<p><a href="/portal/starters?{starter_query}">Dashboard ideas</a></p>')
                     prompt = "Connect another assistant" if has_agent else "Choose your assistant"
                     cards.append(f"""
                         <form method="post" action="/portal/assistant" class="assistant-picker">

@@ -233,7 +233,19 @@ class RegistryPairingTest(unittest.TestCase):
         status, _, confirmation = self.http("GET", path, cookie=cookie)
         self.assertEqual(status, 200)
         self.assertIn(b"<h1>Muse is connected</h1>", confirmation)
-        self.assertIn(b"<strong>Kitchen</strong> is ready", confirmation)
+        self.assertIn(b"<strong>Kitchen</strong>", confirmation)
+        for choice in (b"Family dashboard", b"Fitness dashboard", b"Loon Mountain trail report"):
+            self.assertIn(b"<strong>" + choice + b"</strong>", confirmation)
+        self.assertIn(b"Preview Muse", confirmation)
+        self.assertIn(b"Open Muse", confirmation)
+        self.assertIn(b"/portal/starters.js", confirmation)
+        starter_path = "/portal/starters?device=tablet-id"
+        self.assertEqual(self.http("GET", starter_path, cookie=other_cookie)[0], 404)
+        status, _, ideas = self.http("GET", starter_path, cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn(b"<h1>Dashboard ideas</h1>", ideas)
+        self.assertIn(b"Open Muse", ideas)
+        self.assertIn(b"Dashboard ideas</a>", self.http("GET", "/portal", cookie=cookie)[2])
         self.assertNotIn(b"Approve connection", confirmation)
         self.assertNotIn(agent.encode(), confirmation)
 
