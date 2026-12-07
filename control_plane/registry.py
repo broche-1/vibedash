@@ -4,6 +4,7 @@ import argparse
 import base64
 import binascii
 from contextlib import closing
+from datetime import datetime, timezone
 from html import escape
 import hmac
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,6 +30,8 @@ PAIRING_TTL_SECONDS = 600
 MAX_PENDING_PAIRINGS = 100
 HISTORY_LIMIT = 25
 DEPLOYMENT_ID = re.compile(r"[a-f0-9]{32}")
+DEVICE_ONLINE_SECONDS = 60
+DISPLAY_HEADER = "X-VibeDash-Displayed-Deployment"
 
 
 def connect(path):
@@ -79,6 +82,13 @@ def connect(path):
             )
         """)
         db.execute("CREATE TABLE IF NOT EXISTS revoked_devices (token_hash TEXT PRIMARY KEY)")
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS device_heartbeats (
+                device_id TEXT PRIMARY KEY,
+                last_seen INTEGER NOT NULL,
+                displayed_id TEXT
+            )
+        """)
         db.execute("""
             CREATE TABLE IF NOT EXISTS portal_signins (
                 state_hash TEXT PRIMARY KEY,
@@ -202,6 +212,31 @@ def valid_deployment_id(value):
     return isinstance(value, str) and DEPLOYMENT_ID.fullmatch(value) is not None
 
 
+def record_heartbeat(db, device_id, displayed, now):
+    if displayed == "none" or not db.execute(
+        "SELECT 1 FROM deployments WHERE device_id = ? AND id = ?", (device_id, displayed),
+    ).fetchone():
+        displayed = None
+    db.execute("""
+        INSERT INTO device_heartbeats (device_id, last_seen, displayed_id) VALUES (?, ?, ?)
+        ON CONFLICT(device_id) DO UPDATE
+        SET last_seen = excluded.last_seen, displayed_id = excluded.displayed_id
+    """, (device_id, now, displayed))
+
+
+def device_health(db, device_id, now):
+    row = db.execute("SELECT last_seen, displayed_id FROM device_heartbeats WHERE device_id = ?",
+                     (device_id,)).fetchone()
+    if row is None:
+        return {"status": "unknown", "last_seen": None, "displayed": None}
+    last_seen, displayed_id = row
+    return {
+        "status": "online" if now - last_seen < DEVICE_ONLINE_SECONDS else "offline",
+        "last_seen": datetime.fromtimestamp(last_seen, timezone.utc).isoformat(),
+        "displayed": deployment(db, device_id, displayed_id) if displayed_id else None,
+    }
+
+
 def issue_agent_token(db, device_id):
     if not db.execute("SELECT 1 FROM devices WHERE id = ?", (device_id,)).fetchone():
         raise ValueError("Unknown device.")
@@ -213,6 +248,7 @@ def issue_agent_token(db, device_id):
 def unpair_device(db, device_id):
     db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
     db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM device_heartbeats WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM rollback_sources WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployments WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_owners WHERE device_id = ?", (device_id,))
@@ -312,17 +348,21 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 return
 
             token = self.bearer_token()
+            displayed = self.headers.get(DISPLAY_HEADER)
+            heartbeat = displayed == "none" or valid_deployment_id(displayed)
             row = None
             desired = None
             revoked = None
             if token:
-                with closing(connect(path)) as db:
-                    db.execute("BEGIN")
+                with closing(connect(path)) as db, db:
+                    db.execute("BEGIN IMMEDIATE" if heartbeat else "BEGIN")
                     row = db.execute(
                         "SELECT id, url FROM devices WHERE token_hash = ?", (token_hash(token),)
                     ).fetchone()
                     if row:
                         desired = deployment(db, row[0])
+                        if heartbeat:
+                            record_heartbeat(db, row[0], displayed, int(time.time()))
                     else:
                         revoked = db.execute("SELECT 1 FROM revoked_devices WHERE token_hash = ?",
                                              (token_hash(token),)).fetchone()
@@ -389,6 +429,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 elif self.path == "/v1/agent/device":
                     owner = db.execute("SELECT name FROM device_owners WHERE device_id = ?", (row[0],)).fetchone()
                     status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0]),
+                                            "health": device_health(db, row[0], int(time.time())),
                                             **({"device_name": owner[0]} if owner else {})}
                 elif self.path == "/v1/agent/deployments":
                     status, payload = 200, {"deployments": deployment_records(db, row[0], limit=HISTORY_LIMIT)}
@@ -642,10 +683,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         JOIN device_owners o ON o.device_id = d.id
                         WHERE o.subject = ? ORDER BY o.name
                     """, (account.subject,)).fetchall()
-                devices = [(device_id, url, name, deployment(db, device_id), previous_active_deployment(db, device_id))
+                now = int(time.time())
+                devices = [(device_id, url, name, deployment(db, device_id), previous_active_deployment(db, device_id),
+                            device_health(db, device_id, now))
                            for device_id, url, name in devices]
             cards = []
-            for device_id, url, name, current, previous in devices:
+            for device_id, url, name, current, previous, health in devices:
                 device = escape(device_id)
                 if current:
                     status_label = current["status"].capitalize()
@@ -653,10 +696,17 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     status_label = "Status unavailable" if url else "No page assigned"
                 device_fields = (f'<input type="hidden" name="csrf" value="{csrf}">'
                                  f'<input type="hidden" name="device" value="{device}">')
+                last_seen = (f' · Last check-in <time datetime="{health["last_seen"]}">{health["last_seen"]}</time>'
+                             if health["last_seen"] else "")
+                reported = health["displayed"]
+                display = (f'<p>Last reported on screen: <code>{escape(reported["url"])}</code></p>'
+                           if reported else "<p>No displayed release reported.</p>")
                 cards.append(f"""
                     <article class="device-card">
                       <h3>{escape(name)}</h3>
+                      <p>Tablet: {health['status'].capitalize()}{last_seen}</p>
                       <p>Deployment status: {status_label}</p>
+                      {display}
                     <form method="post" action="/portal/assign" class="device">
                       {device_fields}
                       <label>Page URL

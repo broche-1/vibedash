@@ -90,6 +90,8 @@ curl -fsS "$REGISTRY/v1/agent/deployments/$deployment_id" \
 
 A new assignment starts as `pending`. The tablet reports `active` after WebView commits the page and confirms its visual state. A main-page load error, render process exit, or load timeout reports `failed`. This verifies rendering without checking application-specific data or login. The response’s `current` field identifies the current assignment. A pending deployment replaced before it reports is marked `superseded`. A tablet that is offline may stay pending until it reconnects.
 
+The portal and `GET /v1/agent/device` show device health separately from the deployment result. The `health` object reports `status` (`unknown` until the first heartbeat, `online` within 60 seconds of a check-in, or `offline` after that), `last_seen` in UTC, and the last `displayed` release when available. A failed update can leave an earlier release visible. An offline tablet’s displayed release is only its last report. The app sends heartbeats with its foreground assignment polls.
+
 Run `python3 control_plane/registry.py revoke-agents kitchen` to revoke all agent tokens for that device.
 
 ## Review and restore releases

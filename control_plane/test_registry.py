@@ -39,8 +39,10 @@ class RegistryPairingTest(unittest.TestCase):
         status, headers, body = self.http(method, path, f"Bearer {token}")
         return status, json.loads(body) if b"application/json" in headers else None
 
-    def http(self, method, path, auth="", form=None, data=None, cookie=None):
+    def http(self, method, path, auth="", form=None, data=None, cookie=None, displayed=None):
         headers = f"{method} {path} HTTP/1.0\r\nAuthorization: {auth}\r\n"
+        if displayed is not None:
+            headers += f"{registry.DISPLAY_HEADER}: {displayed}\r\n"
         if cookie:
             headers += f"Cookie: {cookie}\r\n"
         body = b""
@@ -151,9 +153,13 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(good["url"], assign["url"])
         report = {"id": good["deployment_id"], "status": "active"}
         self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {token}", data=report)[0], 200)
+        self.assertEqual(self.http("GET", "/v1/device/assignment", f"Bearer {token}",
+                                   displayed=good["deployment_id"])[0], 200)
         assign["url"] = "https://example.com/new"
         status, _, html = self.http("POST", "/portal/assign", auth, assign)
         self.assertEqual(status, 200)
+        self.assertIn(b"Tablet: Online", html)
+        self.assertIn(b"Last reported on screen: <code>https://example.com/calendar</code>", html)
         self.assertIn(b"Restore previous page", html)
         rollback_form = html.split(b'action="/portal/rollback"', 1)[1].split(b'</form>', 1)[0]
         rollback_id = re.search(rb'name="id" value="([^"]+)"', rollback_form).group(1).decode()
@@ -213,6 +219,45 @@ class RegistryPairingTest(unittest.TestCase):
         with closing(registry.connect(self.db)) as db, db:
             db.execute("UPDATE devices SET url = ? WHERE id = 'kitchen'", (url,))
         self.assertEqual(self.assignment(tablet), (200, {"url": url}))
+
+    def test_heartbeat_distinguishes_offline_from_a_failed_update(self):
+        tablet = self.cli("register", "kitchen").stdout.strip()
+        agent = self.cli("grant-agent", "kitchen").stdout.strip()
+        other_tablet = self.cli("register", "office").stdout.strip()
+        lookup = "/v1/agent/device"
+        assignment = "/v1/device/assignment"
+        good_url = "https://example.com/calendar"
+        failed_url = "https://example.com/missing"
+        self.assertEqual(self.request("GET", lookup, agent)[1]["health"],
+                         {"status": "unknown", "last_seen": None, "displayed": None})
+        self.cli("assign", "kitchen", good_url)
+        good = self.assignment(tablet)[1]["deployment_id"]
+        self.http("POST", "/v1/device/report", f"Bearer {tablet}", data={"id": good, "status": "active"})
+        self.cli("assign", "kitchen", failed_url)
+        bad = self.assignment(tablet)[1]["deployment_id"]
+        self.http("POST", "/v1/device/report", f"Bearer {tablet}", data={"id": bad, "status": "failed"})
+
+        with patch.object(registry.time, "time", return_value=1_800_000_000):
+            self.assertEqual(self.http("GET", assignment, f"Bearer {agent}", displayed=good)[0], 401)
+            self.assertEqual(self.http("GET", assignment, f"Bearer {other_tablet}", displayed=good)[0], 200)
+            self.assertEqual(self.request("GET", lookup, agent)[1]["health"]["status"], "unknown")
+            self.assertEqual(self.http("GET", assignment, f"Bearer {tablet}", displayed=good)[0], 200)
+            _, details = self.request("GET", lookup, agent)
+            self.assertEqual(details["deployment"]["status"], "failed")
+            self.assertEqual(details["health"]["status"], "online")
+            self.assertIsNotNone(details["health"]["last_seen"])
+            self.assertEqual(details["health"]["displayed"]["id"], good)
+            self.assertFalse(details["health"]["displayed"]["current"])
+
+        with patch.object(registry.time, "time", return_value=1_800_000_060):
+            self.assignment(tablet)  # A legacy poll doesn't change the visible-release record.
+            health = self.request("GET", lookup, agent)[1]["health"]
+            self.assertEqual(health["status"], "offline")
+            self.assertEqual(health["displayed"]["id"], good)
+            self.http("GET", assignment, f"Bearer {tablet}", displayed="none")
+            health = self.request("GET", lookup, agent)[1]["health"]
+            self.assertEqual(health["status"], "online")
+            self.assertIsNone(health["displayed"])
 
     def test_customer_pairing_and_account_isolation(self):
         google = portal_auth.GoogleSignIn("test-client", "test-secret", "https://registry.example.com")

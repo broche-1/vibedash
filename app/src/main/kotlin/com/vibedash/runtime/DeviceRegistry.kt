@@ -31,19 +31,21 @@ internal class DeviceRegistry private constructor(
     fun pairingLink(code: String): String =
         base.resolve("/portal#code=$code").toString()
 
-    fun fetchState(): State = try {
-        readState()
+    fun fetchState(displayedId: String?): State = try {
+        readState(displayedId)
     } catch (_: UnpairedDevice) {
         State.Unpaired
     }
 
-    private fun readState(): State {
-        val assignment = request("/v1/device/assignment")
+    private fun readState(displayedId: String?): State {
+        val assignment = request("/v1/device/assignment", displayedId = displayedId)
         if (assignment == null) {
             check(canPair)
             val pairing = requireNotNull(request("/v1/device/pairing", method = "POST"))
             // The operator may have claimed the code between the two requests.
-            if (pairing.isNull("code")) return readAssignment(requireNotNull(request("/v1/device/assignment")))
+            if (pairing.isNull("code")) {
+                return readAssignment(requireNotNull(request("/v1/device/assignment", displayedId = displayedId)))
+            }
             val code = pairing.getString("code")
             require(code.matches(Regex("[0-9A-F]{8}")))
             return State.Pairing(code)
@@ -64,13 +66,21 @@ internal class DeviceRegistry private constructor(
         requireNotNull(request("/v1/device/report", method = "POST", body = body))
     }
 
-    private fun request(path: String, method: String = "GET", body: JSONObject? = null): JSONObject? {
+    private fun request(
+        path: String,
+        method: String = "GET",
+        body: JSONObject? = null,
+        displayedId: String? = null,
+    ): JSONObject? {
         val connection = base.resolve(path).toURL().openConnection() as HttpsURLConnection
         try {
             connection.instanceFollowRedirects = false
             connection.connectTimeout = 5_000
             connection.readTimeout = 5_000
             connection.setRequestProperty("Authorization", "Bearer $token")
+            if (path == "/v1/device/assignment") {
+                connection.setRequestProperty("X-VibeDash-Displayed-Deployment", displayedId ?: "none")
+            }
             connection.requestMethod = method
             if (body != null) {
                 val bytes = body.toString().toByteArray(Charsets.UTF_8)

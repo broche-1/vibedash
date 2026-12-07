@@ -45,6 +45,7 @@ class MainActivity : Activity() {
     private var loadingPage: Page? = null
     private var statusView: View? = null
     private val pendingReport = AtomicReference<DeviceRegistry.Report?>()
+    private val displayedDeploymentId = AtomicReference<String?>()
     private var registry: DeviceRegistry? = null
     private val pollExecutor = Executors.newSingleThreadScheduledExecutor()
     private var pollTask: ScheduledFuture<*>? = null
@@ -97,7 +98,7 @@ class MainActivity : Activity() {
                     pendingReport.compareAndSet(report, null)
                 }
             }
-            val result = runCatching { device.fetchState() }
+            val result = runCatching { device.fetchState(displayedDeploymentId.get()) }
             runOnUiThread {
                 if (generation != pollGeneration) return@runOnUiThread
                 result.onSuccess { state ->
@@ -157,6 +158,7 @@ class MainActivity : Activity() {
     private fun clearAssignment(device: DeviceRegistry) {
         assignments.edit().remove(device.cacheKey).remove("${device.cacheKey}:deployment").apply()
         pendingReport.set(null)
+        displayedDeploymentId.set(null)
         discardLoadingPage()
         val previous = displayedPage
         displayedPage = null
@@ -276,6 +278,7 @@ class MainActivity : Activity() {
         loadingPage = null
         val previous = displayedPage
         displayedPage = page
+        displayedDeploymentId.set(page.assignment.deploymentId)
         previous?.let(::dispose)
         statusView?.let(screen::removeView)
         statusView = null
@@ -294,7 +297,10 @@ class MainActivity : Activity() {
     private fun failPage(page: Page, message: Int) {
         if (loadingPage !== page && displayedPage !== page) return
         if (loadingPage === page) loadingPage = null
-        if (displayedPage === page) displayedPage = null
+        if (displayedPage === page) {
+            displayedPage = null
+            displayedDeploymentId.set(null)
+        }
         dispose(page)
         report(page, "failed")
         if (displayedPage == null) {
