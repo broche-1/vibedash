@@ -246,8 +246,9 @@ class RegistryPairingTest(unittest.TestCase):
             return re.search(rb'name="csrf" value="([^"]+)"', html).group(1).decode()
 
         restart()
-        status, _, html = self.http("GET", "/portal")
+        status, headers, html = self.http("GET", "/portal")
         self.assertEqual(status, 200)
+        self.assertIn(b"form-action 'self' https://accounts.google.com;", headers)
         self.assertIn(b"Continue with Google", html)
         devices = [secrets.token_urlsafe(32) for _ in range(2)]
         owners = {}

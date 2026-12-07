@@ -429,16 +429,17 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         def send_json(self, status, payload):
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
 
-        def send_body(self, status, content_type, body):
+        def send_body(self, status, content_type, body, *, google_login=False):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            form_action = "'self' https://accounts.google.com" if google_login else "'self'"
             self.send_header("Content-Security-Policy",
                              "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; "
-                             "form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+                             f"form-action {form_action}; frame-ancestors 'none'; base-uri 'none'")
             self.end_headers()
             self.wfile.write(body)
 
@@ -459,7 +460,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         return portal_auth.PortalAccount(row[0], token_hash("csrf:" + session))
                 if self.command == "GET":
                     login = (portal_files / "login.html").read_bytes()
-                    self.send_body(200, "text/html; charset=utf-8", login)
+                    self.send_body(200, "text/html; charset=utf-8", login, google_login=True)
                 else:
                     self.redirect("/portal")
                 return None
