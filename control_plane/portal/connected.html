@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>$assistant connected · VibeDash</title>
+  <style>
+    :root { color-scheme: light; font: 17px/1.5 system-ui, sans-serif; color: #202c26; background: #f7f6ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 36rem; margin: auto; padding: clamp(1rem, 5vw, 2.5rem); }
+    h1 { font-size: clamp(1.8rem, 6vw, 2.7rem); letter-spacing: -.04em; }
+    h1, h2, p { margin: 0; }
+    h2 { font-size: 1.15rem; }
+    header { display: grid; gap: .6rem; margin-top: 1.25rem; }
+    section { display: grid; gap: .75rem; margin-top: 1.2rem; padding: 1rem; border: 1px solid #d8ded3; border-radius: .75rem; background: white; }
+    a { color: #21543f; text-underline-offset: .15em; }
+    section .button { justify-self: start; display: inline-block; min-height: 2.75rem; border-radius: .45rem; padding: .5rem .75rem; font: inherit; border: 1px solid #21543f; background: #21543f; color: white; text-decoration: none; cursor: pointer; }
+  </style>
+</head>
+<body>
+  <main>
+    <a href="/portal">Back to my tablets</a>
+    <header>
+      <h1>$assistant is connected</h1>
+      <p><strong>$device</strong> is ready. Go back to your conversation with $assistant and ask what you’d like to see on the tablet.</p>
+    </header>
+    <section aria-labelledby="example-heading">
+      <h2 id="example-heading">Try asking</h2>
+      <p>“Show a calendar on my tablet.”</p>
+      $launch
+    </section>
+  </main>
+</body>
+</html>

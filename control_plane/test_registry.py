@@ -220,14 +220,22 @@ class RegistryPairingTest(unittest.TestCase):
         approval = {"csrf": csrf, "connection_id": identifier, "approval_code": challenge["approval_code"]}
         self.assertEqual(self.http("POST", "/portal/assistant/approve",
                                    form={**approval, "csrf": other_csrf}, cookie=other_cookie)[0], 404)
-        self.assertEqual(self.http("POST", "/portal/assistant/approve",
-                                   form={**approval, "approval_code": "wrong"}, cookie=cookie)[0], 400)
+        status, _, rejected = self.http("POST", "/portal/assistant/approve",
+                                         form={**approval, "approval_code": "wrong"}, cookie=cookie)
+        self.assertEqual(status, 400)
+        self.assertIn(b'id="approval-error" class="notice" role="alert"', rejected)
+        self.assertIn(b'aria-describedby="approval-error"', rejected)
         for _ in range(2):
             self.assertEqual(self.http("POST", "/portal/assistant/approve", form=approval, cookie=cookie)[0], 303)
         self.assertEqual(self.request("GET", setup, agent)[1]["status"], "connected")
         self.assertEqual(self.request("GET", setup, intruder)[0], 403)
         self.assertEqual(self.request("GET", "/v1/agent/device", agent)[1]["device_name"], "Kitchen")
-        self.assertNotIn(agent.encode(), self.http("GET", path, cookie=cookie)[2])
+        status, _, confirmation = self.http("GET", path, cookie=cookie)
+        self.assertEqual(status, 200)
+        self.assertIn(b"<h1>Muse is connected</h1>", confirmation)
+        self.assertIn(b"<strong>Kitchen</strong> is ready", confirmation)
+        self.assertNotIn(b"Approve connection", confirmation)
+        self.assertNotIn(agent.encode(), confirmation)
 
         with patch.object(registry.time, "time", return_value=time.time() + 601):
             self.assertEqual(self.request("GET", setup, agent)[0], 404)

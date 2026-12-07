@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Connect an assistant · VibeDash</title>
+  <title>$title · VibeDash</title>
   <script src="/portal/pair.js" defer></script>
   <style>
     :root { color-scheme: light; font: 17px/1.5 system-ui, sans-serif; color: #202c26; background: #f7f6ef; }
@@ -22,7 +22,7 @@
     textarea, input { width: 100%; border: 1px solid #8a9c91; border-radius: .45rem; padding: .6rem; font: inherit; }
     textarea { margin-top: .45rem; overflow-wrap: anywhere; }
     input { display: block; max-width: 12ch; margin: .4rem 0 .75rem; letter-spacing: .12em; }
-    .notice { padding: .65rem .85rem; background: #e7efe7; }
+    .notice { padding: .65rem .85rem; background: #fff0e7; color: #692a16; }
   </style>
 </head>
 <body>
@@ -54,7 +54,7 @@
         <input type="hidden" name="csrf" value="$csrf">
         <input type="hidden" name="connection_id" value="$connection_id">
         <label>Six-digit code
-          <input name="approval_code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required>
+          <input name="approval_code" inputmode="numeric" autocomplete="off" pattern="[0-9]{6}" maxlength="6" required $code_feedback>
         </label>
         <button type="submit">Approve connection</button>
       </form>

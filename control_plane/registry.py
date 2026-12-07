@@ -655,22 +655,27 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if connection is None or (connection.approved and not connected):
                 self.portal_page(account, "That setup link is no longer usable. Choose your assistant again.", status=404)
                 return
-            if connected:
-                name = agent_connect.PROVIDERS[connection.provider][0]
-                self.portal_page(account, f"{name} connected to {connection.device_name}. Ask your assistant what to show first.")
-                return
             name, instruction, launch = agent_connect.PROVIDERS[connection.provider]
             launch_link = (
                 f'<a class="button" href="{launch}" target="_blank" rel="noopener noreferrer">Open {escape(name)}</a>'
                 if launch else ""
             )
+            if connected:
+                template = Template((portal_files / "connected.html").read_text(encoding="utf-8"))
+                page = template.substitute(
+                    assistant=escape(name), device=escape(connection.device_name), launch=launch_link,
+                )
+                self.send_body(200, "text/html; charset=utf-8", page.encode("utf-8"))
+                return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
             prompt = "Please connect to my VibeDash screen using this setup link: " + share
             template = Template((portal_files / "connect.html").read_text(encoding="utf-8"))
             page = template.substitute(
-                assistant=escape(name), device=escape(connection.device_name), instruction=escape(instruction),
+                title=f"Connect {escape(name)}", assistant=escape(name),
+                device=escape(connection.device_name), instruction=escape(instruction),
                 launch=launch_link, prompt=escape(prompt), csrf=account.csrf, connection_id=identifier,
-                message=f'<p class="notice" role="status">{escape(message)}</p>' if message else "",
+                message=f'<p id="approval-error" class="notice" role="alert">{escape(message)}</p>' if message else "",
+                code_feedback='autofocus aria-describedby="approval-error"' if message else "",
             )
             self.send_body(status, "text/html; charset=utf-8", page.encode("utf-8"))
 
