@@ -52,4 +52,6 @@ An `active` response confirms WebView rendered the page. Verify the household ta
 
 When an assignment stays pending or fails, check `health` on `GET /v1/agent/device`. `status` and `last_seen` show when the tablet last checked in. `displayed` identifies the last release it reported on screen, which can differ from the requested deployment.
 
+If the deployment includes `failure_reason: "cross_origin_redirect"`, deploy the final HTTPS URL directly after verifying it is the intended page.
+
 If an update fails, Android keeps the previous page visible when one is already open. To restore that release as the device’s assigned page, use `GET /v1/agent/deployments` to find an earlier release the tablet confirmed. With the household’s approval, send `POST /v1/agent/rollback` with a new `id`, that release’s `target_id`, and the reviewed `current_id`. Poll the new rollback deployment until the tablet confirms it. See the [rollback requirements](https://github.com/broche-1/vibedash#review-and-restore-releases).

@@ -24,7 +24,7 @@ internal class DeviceRegistry private constructor(
         data object Unpaired : State
     }
 
-    data class Report(val id: String, val status: String)
+    data class Report(val id: String, val status: String, val failureReason: String?)
 
     private class UnpairedDevice : IllegalStateException()
 
@@ -63,6 +63,7 @@ internal class DeviceRegistry private constructor(
 
     fun report(report: Report) {
         val body = JSONObject().put("id", report.id).put("status", report.status)
+        report.failureReason?.let { body.put("failure_reason", it) }
         requireNotNull(request("/v1/device/report", method = "POST", body = body))
     }
 

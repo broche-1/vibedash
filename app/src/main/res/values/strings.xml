@@ -2,6 +2,7 @@
     <string name="app_name">VibeDash</string>
     <string name="load_failed">VibeDash couldn’t load the page. Check Wi-Fi and try again.</string>
     <string name="renderer_exited">The page stopped unexpectedly.</string>
+    <string name="redirect_blocked">This page redirects to a different site. Assign the final HTTPS URL.</string>
     <string name="retry">Try again</string>
     <string name="waiting_for_assignment">Waiting for a VibeDash page assignment…</string>
     <string name="invalid_config">The VibeDash device configuration is invalid.</string>

@@ -1,6 +1,6 @@
 # VibeDash Android prototype
 
-VibeDash is a native Android runtime that displays hosted HTTPS apps on a tablet. The prototype uses Wikipedia’s mobile Calendar article as a temporary page for checking touch, scrolling, and rotation.
+VibeDash is a native Android runtime that displays hosted HTTPS apps on a tablet. The prototype uses Wikipedia’s Calendar article as a temporary page for checking touch, scrolling, and rotation.
 
 Agents building a dashboard should start with the [household dashboard agent guide](public/agent-guide.md). It’s also [available on Vercel](https://vibedash-phi.vercel.app/agent-guide) for cloud agents.
 
@@ -49,7 +49,7 @@ The app polls immediately when opened and waits 15 seconds between subsequent po
 
 When a page is already visible, Android keeps it on screen and interactive while the update loads. A failed update leaves that page in place and reports the new deployment as failed. After an app restart, VibeDash tries the last confirmed URL first. The hosted page must still be reachable to reload it.
 
-For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` and use `claim YOUR_CODE kitchen` and `assign kitchen https://en.m.wikipedia.org/wiki/Calendar` with `registry.py`.
+For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` and use `claim YOUR_CODE kitchen` and `assign kitchen https://en.wikipedia.org/wiki/Calendar` with `registry.py`.
 
 ## Customer pilot setup
 
@@ -83,7 +83,7 @@ curl -fsS "$REGISTRY/v1/agent/device" \
 curl -fsS "$REGISTRY/v1/agent/deployments" \
   -H "Authorization: Bearer $VIBEDASH_AGENT_TOKEN" \
   -H 'Content-Type: application/json' \
-  --data "{\"id\":\"$deployment_id\",\"url\":\"https://en.m.wikipedia.org/wiki/Calendar\"}"
+  --data "{\"id\":\"$deployment_id\",\"url\":\"https://en.wikipedia.org/wiki/Calendar\"}"
 curl -fsS "$REGISTRY/v1/agent/deployments/$deployment_id" \
   -H "Authorization: Bearer $VIBEDASH_AGENT_TOKEN"
 ```
@@ -91,6 +91,8 @@ curl -fsS "$REGISTRY/v1/agent/deployments/$deployment_id" \
 A new assignment starts as `pending`. The tablet reports `active` after WebView commits the page and confirms its visual state. A main-page load error, render process exit, or load timeout reports `failed`. This verifies rendering without checking application-specific data or login. The response’s `current` field identifies the current assignment. A pending deployment replaced before it reports is marked `superseded`. A tablet that is offline may stay pending until it reconnects.
 
 The portal and `GET /v1/agent/device` show device health separately from the deployment result. The `health` object reports `status` (`unknown` until the first heartbeat, `online` within 60 seconds of a check-in, or `offline` after that), `last_seen` in UTC, and the last `displayed` release when available. A failed update can leave an earlier release visible. An offline tablet’s displayed release is only its last report. The app sends heartbeats with its foreground assignment polls.
+
+Newer Android builds include `failure_reason` on failed deployment reports. For `cross_origin_redirect`, assign the final HTTPS URL directly. The other reasons are `http_error`, `network_error`, `renderer_exited`, and `load_timeout`.
 
 Run `python3 control_plane/registry.py revoke-agents kitchen` to revoke all agent tokens for that device.
 

@@ -32,6 +32,13 @@ HISTORY_LIMIT = 25
 DEPLOYMENT_ID = re.compile(r"[a-f0-9]{32}")
 DEVICE_ONLINE_SECONDS = 60
 DISPLAY_HEADER = "X-VibeDash-Displayed-Deployment"
+DEPLOYMENT_FAILURES = {
+    "cross_origin_redirect": "The page redirected to a different origin",
+    "http_error": "The host returned an HTTP error",
+    "network_error": "Android could not load the page",
+    "renderer_exited": "The WebView renderer exited",
+    "load_timeout": "The page did not become visible in time",
+}
 
 
 def connect(path):
@@ -71,6 +78,14 @@ def connect(path):
                 device_id TEXT NOT NULL,
                 deployment_id TEXT NOT NULL,
                 target_id TEXT NOT NULL,
+                PRIMARY KEY (device_id, deployment_id)
+            )
+        """)
+        db.execute("""
+            CREATE TABLE IF NOT EXISTS deployment_failures (
+                device_id TEXT NOT NULL,
+                deployment_id TEXT NOT NULL,
+                reason TEXT NOT NULL,
                 PRIMARY KEY (device_id, deployment_id)
             )
         """)
@@ -165,16 +180,18 @@ def deployment_records(db, device_id, deployment_id=None, limit=1):
     rows = db.execute("""
         SELECT d.id, d.url, d.status,
                d.rowid = (SELECT MAX(rowid) FROM deployments WHERE device_id = ?),
-               r.target_id
+               r.target_id, f.reason
         FROM deployments d
         LEFT JOIN rollback_sources r ON r.device_id = d.device_id AND r.deployment_id = d.id
+        LEFT JOIN deployment_failures f ON f.device_id = d.device_id AND f.deployment_id = d.id
         WHERE d.device_id = ? AND (? IS NULL OR d.id = ?)
         ORDER BY d.rowid DESC LIMIT ?
     """, (device_id, device_id, deployment_id, deployment_id, limit)).fetchall()
     return [
         {"id": identifier, "url": url, "status": status, "current": bool(current),
-         **({"rollback_of": target} if target else {})}
-        for identifier, url, status, current, target in rows
+         **({"rollback_of": target} if target else {}),
+         **({"failure_reason": reason} if reason else {})}
+        for identifier, url, status, current, target, reason in rows
     ]
 
 
@@ -250,6 +267,7 @@ def unpair_device(db, device_id):
     db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_heartbeats WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM rollback_sources WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM deployment_failures WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployments WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_owners WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM devices WHERE id = ?", (device_id,))
@@ -447,7 +465,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 data = self.json_object()
                 identifier = data.get("id")
                 reported = data.get("status")
+                reason = data.get("failure_reason")
                 if not valid_deployment_id(identifier) or reported not in ("active", "failed"):
+                    raise ValueError
+                if reason is not None and (
+                    reported != "failed" or not isinstance(reason, str) or reason not in DEPLOYMENT_FAILURES
+                ):
                     raise ValueError
             except ValueError:
                 self.send_json(400, {"error": "Provide a deployment ID and active or failed status."})
@@ -464,6 +487,14 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     else:
                         db.execute("UPDATE deployments SET status = ? WHERE device_id = ? AND id = ?",
                                    (reported, row[0], identifier))
+                        if reason:
+                            db.execute("""
+                                INSERT INTO deployment_failures VALUES (?, ?, ?)
+                                ON CONFLICT(device_id, deployment_id) DO UPDATE SET reason = excluded.reason
+                            """, (row[0], identifier, reason))
+                        else:
+                            db.execute("DELETE FROM deployment_failures WHERE device_id = ? AND deployment_id = ?",
+                                       (row[0], identifier))
                         status, payload = 200, {"id": identifier, "status": reported}
             self.send_json(status, payload)
 
@@ -692,6 +723,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 device = escape(device_id)
                 if current:
                     status_label = current["status"].capitalize()
+                    reason = DEPLOYMENT_FAILURES.get(current.get("failure_reason"))
+                    if reason:
+                        status_label += f" · {reason}"
                 else:
                     status_label = "Status unavailable" if url else "No page assigned"
                 device_fields = (f'<input type="hidden" name="csrf" value="{csrf}">'

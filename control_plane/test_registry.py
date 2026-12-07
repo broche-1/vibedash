@@ -235,7 +235,10 @@ class RegistryPairingTest(unittest.TestCase):
         self.http("POST", "/v1/device/report", f"Bearer {tablet}", data={"id": good, "status": "active"})
         self.cli("assign", "kitchen", failed_url)
         bad = self.assignment(tablet)[1]["deployment_id"]
-        self.http("POST", "/v1/device/report", f"Bearer {tablet}", data={"id": bad, "status": "failed"})
+        report = {"id": bad, "status": "failed", "failure_reason": "cross_origin_redirect"}
+        self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {tablet}", data=report)[0], 200)
+        self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {tablet}",
+                                   data={**report, "failure_reason": "arbitrary text"})[0], 400)
 
         with patch.object(registry.time, "time", return_value=1_800_000_000):
             self.assertEqual(self.http("GET", assignment, f"Bearer {agent}", displayed=good)[0], 401)
@@ -244,6 +247,7 @@ class RegistryPairingTest(unittest.TestCase):
             self.assertEqual(self.http("GET", assignment, f"Bearer {tablet}", displayed=good)[0], 200)
             _, details = self.request("GET", lookup, agent)
             self.assertEqual(details["deployment"]["status"], "failed")
+            self.assertEqual(details["deployment"]["failure_reason"], "cross_origin_redirect")
             self.assertEqual(details["health"]["status"], "online")
             self.assertIsNotNone(details["health"]["last_seen"])
             self.assertEqual(details["health"]["displayed"]["id"], good)

@@ -32,6 +32,14 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
 
 class MainActivity : Activity() {
+    private enum class LoadFailure(val code: String, val message: Int) {
+        REDIRECT("cross_origin_redirect", R.string.redirect_blocked),
+        NETWORK("network_error", R.string.load_failed),
+        HTTP("http_error", R.string.load_failed),
+        RENDERER("renderer_exited", R.string.renderer_exited),
+        TIMEOUT("load_timeout", R.string.load_failed),
+    }
+
     private class Page(
         val view: WebView,
         val assignment: DeviceRegistry.State.Assigned,
@@ -235,15 +243,20 @@ class MainActivity : Activity() {
                 })
             }
 
-            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean =
-                request.isForMainFrame && !matchesOrigin(request.url)
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame || matchesOrigin(request.url)) return false
+                if (loadingPage === page) {
+                    view.post { if (loadingPage === page) failPage(page, LoadFailure.REDIRECT) }
+                }
+                return true
+            }
 
             override fun onReceivedError(
                 view: WebView,
                 request: WebResourceRequest,
                 error: WebResourceError,
             ) {
-                if (request.isForMainFrame) failPage(page, R.string.load_failed)
+                if (request.isForMainFrame) failPage(page, LoadFailure.NETWORK)
             }
 
             override fun onReceivedHttpError(
@@ -251,11 +264,11 @@ class MainActivity : Activity() {
                 request: WebResourceRequest,
                 errorResponse: WebResourceResponse,
             ) {
-                if (request.isForMainFrame) failPage(page, R.string.load_failed)
+                if (request.isForMainFrame) failPage(page, LoadFailure.HTTP)
             }
 
             override fun onRenderProcessGone(view: WebView, detail: RenderProcessGoneDetail): Boolean {
-                failPage(page, R.string.renderer_exited)
+                failPage(page, LoadFailure.RENDERER)
                 return true
             }
         }
@@ -264,7 +277,7 @@ class MainActivity : Activity() {
         screen.addView(view, 0, FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT,
         ))
-        val timeout = Runnable { if (loadingPage === page) failPage(page, R.string.load_failed) }
+        val timeout = Runnable { if (loadingPage === page) failPage(page, LoadFailure.TIMEOUT) }
         page.timeout = timeout
         view.postDelayed(timeout, 25_000)
         if (savedState == null || view.restoreState(savedState) == null) {
@@ -294,7 +307,7 @@ class MainActivity : Activity() {
         if (page.restoring) loadDesired()
     }
 
-    private fun failPage(page: Page, message: Int) {
+    private fun failPage(page: Page, failure: LoadFailure) {
         if (loadingPage !== page && displayedPage !== page) return
         if (loadingPage === page) loadingPage = null
         if (displayedPage === page) {
@@ -302,18 +315,18 @@ class MainActivity : Activity() {
             displayedDeploymentId.set(null)
         }
         dispose(page)
-        report(page, "failed")
+        report(page, "failed", failure.code)
         if (displayedPage == null) {
-            showStatus(message, retry = page.assignment.takeIf { loadingPage == null })
+            showStatus(failure.message, retry = page.assignment.takeIf { loadingPage == null })
         }
         if (page.restoring && lastDeviceState != page.assignment) loadDesired()
     }
 
-    private fun report(page: Page, status: String) {
+    private fun report(page: Page, status: String, failureReason: String? = null) {
         val id = page.assignment.deploymentId ?: return
         val desired = lastDeviceState
         if (desired == null || desired == page.assignment) {
-            pendingReport.set(DeviceRegistry.Report(id, status))
+            pendingReport.set(DeviceRegistry.Report(id, status, failureReason))
         }
     }
 
@@ -375,6 +388,6 @@ class MainActivity : Activity() {
     }
 
     private companion object {
-        val DEMO_URL: Uri = Uri.parse("https://en.m.wikipedia.org/wiki/Calendar")
+        val DEMO_URL: Uri = Uri.parse("https://en.wikipedia.org/wiki/Calendar")
     }
 }
