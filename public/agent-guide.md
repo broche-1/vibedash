@@ -2,7 +2,7 @@
 
 Help the household choose one moment when a screen in the room would save someone a question, a search, or a forgotten task. Build the smallest dashboard that makes that moment easier. Handle the technical work yourself.
 
-## Six dashboards to offer a household
+## Seven ideas for a household screen
 
 ### Family pickup board · kitchen
 
@@ -27,6 +27,10 @@ Help the household choose one moment when a screen in the room would save someon
 ### Family photo window · grandparents’ living room
 
 “Can we show Grandma the new photos without making her open an app?” Start with a small album the family explicitly chooses to display. Show one photo and its caption at a time, with a large “See again” control. Ask who can add photos. If album access is unavailable, start with selected uploads and tell the family how to add the next batch.
+
+### Living pet portrait · living room
+
+Turn an approved reference photo into an original full-screen painting with subtle motion. Let the household approve the preview, then publish it as a silent loop. See the original photo and Muse’s finished [living portrait of Ted](https://vibedash-phi.vercel.app/demos/living-portrait.html).
 
 ## From a request to a working frame
 
