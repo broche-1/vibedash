@@ -3,70 +3,72 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>VibeDash · Use cases</title>
-  <meta name="description" content="Explore four VibeDash use cases: a living portrait, family dashboard, fitness dashboard, and Loon Mountain trail report.">
-  <link rel="stylesheet" href="/showcase.css">
+  <meta name="theme-color" content="#f5f6ef">
+  <title>Wonderframed · A little magic for everyday life</title>
+  <meta name="description" content="Turn your tablet into something wonderful. Make a family board, a personal dashboard, or a living portrait with your AI assistant.">
+  <link rel="stylesheet" href="/home.css">
+  <script src="/home.js" defer></script>
 </head>
 <body>
+  <a class="skip-link" href="#main">Skip to content</a>
   <header class="shell site-header">
-    <a class="brand" href="/">VibeDash</a>
+    <a class="brand" href="/" aria-label="Wonderframed home"><span class="brand-icon" aria-hidden="true">✳</span> wonderframed<span class="brand-period">.</span></a>
     <nav aria-label="Main navigation">
-      <a href="/agent-guide">Agent guide</a>
-      <a class="button" href="https://vibedash-registry.onrender.com/portal">Open VibeDash</a>
+      <a href="#possibilities">The possibilities</a>
+      <a href="#how-it-works">How it works</a>
+      <a class="button button-small" href="https://vibedash-registry.onrender.com/portal">Set up your tablet</a>
     </nav>
   </header>
-  <main class="shell">
-    <header class="intro">
-      <h1>What could your tablet be?</h1>
-      <p>See what a connected assistant can make for a VibeDash tablet.</p>
-    </header>
-    <article class="feature">
-      <a class="tablet-scene ted-scene" href="/demos/living-portrait.html" aria-label="See Ted’s living portrait">
-        <img class="scene-photo" src="/showcase/ted-scene.webp" width="1536" height="1024" alt="">
-        <img class="tablet-screen" src="/demos/ted/poster.jpg" alt="Ted’s firelit portrait displayed on a tablet in a home library">
-      </a>
-      <div class="feature-copy">
-        <h2>Ted’s living portrait</h2>
-        <p>Muse turned one photo of Ted into a firelit portrait that quietly moves on the tablet.</p>
-        <a href="/demos/living-portrait.html">See the photo and play the loop</a>
+  <main id="main">
+    <section class="shell hero" aria-labelledby="hero-title">
+      <div class="hero-copy">
+        <p class="eyebrow"><span aria-hidden="true">✧</span> Your tablet, reimagined</p>
+        <h1 id="hero-title">A little magic<br>for <em>everyday life.</em></h1>
+        <p class="hero-description">The day’s plans. A little inspiration. A portrait that comes to life. Turn a tablet into whatever your home needs—with a little help from your AI assistant.</p>
+        <div class="hero-actions"><a class="button" href="#possibilities">Find your little wonder</a><a class="text-link" href="#how-it-works">How it works</a></div>
+        <p class="hero-note">Your tablet. Your assistant. Something uniquely yours.</p>
       </div>
-    </article>
-    <section class="use-cases" aria-label="Dashboard use cases">
-      <article class="use-case">
-        <div class="tablet-scene family-scene">
-          <img class="scene-photo" src="/showcase/family-scene.webp" width="1536" height="1024" alt="">
-          <img class="tablet-screen" src="/showcase/family-screen.webp" alt="The Family Dashboard displayed on a tablet on a kitchen counter">
+      <div class="hero-visual">
+        <div class="scene-wrap"><div class="scene family-scene" id="hero-scene">
+          <img class="scene-photo" id="hero-photo" src="/showcase/family-scene.webp" width="1536" height="1024" alt="A tablet on a kitchen counter">
+          <img class="tablet-screen" id="hero-screen" src="/showcase/family-screen.webp" alt="An example family board with a schedule, dinner, and reminders">
+        </div><span class="scene-sticker" aria-hidden="true">Less phone.<br><em>More home.</em></span></div>
+        <div class="scene-controls" aria-label="Choose a preview">
+          <button type="button" data-scene="family" aria-pressed="true">Everyday magic</button>
+          <button type="button" data-scene="portrait" aria-pressed="false">Living art</button>
+          <button type="button" data-scene="mountain" aria-pressed="false">Your happy place</button>
         </div>
-        <div class="use-case-copy">
-          <h2>Family Dashboard</h2>
-          <p>A kitchen screen for today’s schedule, tonight’s dinner, and tomorrow’s reminders.</p>
-          <a href="/demos/family-dashboard.html">View the family dashboard</a>
-        </div>
-      </article>
-      <article class="use-case">
-        <div class="tablet-scene fitness-scene">
-          <img class="scene-photo" src="/showcase/fitness-scene.webp" width="1536" height="1024" alt="">
-          <img class="tablet-screen" src="/showcase/fitness-screen.webp" alt="A sample Fitness Dashboard with activity and today’s workout on a tablet in a home gym">
-        </div>
-        <div class="use-case-copy">
-          <h2>Fitness Dashboard</h2>
-          <p>See today’s workout at a glance and follow trends from the health data you choose to connect.</p>
-          <a href="/demos/fitness-dashboard.html">View the fitness dashboard sample</a>
-        </div>
-      </article>
-      <article class="use-case">
-        <div class="tablet-scene loon-scene">
-          <img class="scene-photo" src="/showcase/loon-scene.webp" width="1536" height="1024" alt="">
-          <img class="tablet-screen" src="/showcase/loon-screen.webp" alt="An illustrative Loon Mountain trail report on a tablet in a snowy ski lodge">
-        </div>
-        <div class="use-case-copy">
-          <h2>Loon Mountain Trail Report</h2>
-          <p>Check which ski trails are open, closed, or unknown, with a map and the resort’s latest report time.</p>
-          <a href="/demos/loon-trail-report.html">View the trail report sample</a>
-        </div>
-      </article>
+        <p class="preview-note">A little glimpse of what’s possible · Example screens</p>
+      </div>
     </section>
+    <div class="promise-strip"><p>A place for the things you’d otherwise reach for your phone to check.</p><span aria-hidden="true">✳</span></div>
+    <section class="shell possibilities" id="possibilities" aria-labelledby="possibilities-title">
+      <div class="section-heading"><div><p class="eyebrow">Make room for a little wonder</p><h2 id="possibilities-title">One screen.<br><em>So many possibilities.</em></h2></div><p>Useful in the morning. Beautiful in the evening.<br>Always a little more you.</p></div>
+      <p class="prompt-intro">Start with a few words to an agent like Muse. Refine it the same way. These simplified example prompts show the idea behind each screen.</p>
+      <div class="cards">
+        <article class="card"><a class="scene family-scene" href="/demos/family-dashboard.html" aria-label="Explore the family board"><img class="scene-photo" src="/showcase/family-scene.webp" width="1536" height="1024" loading="lazy" alt="A family board in the kitchen"><img class="tablet-screen" src="/showcase/family-screen.webp" loading="lazy" alt="Example schedule and dinner board"></a><div class="card-copy"><span class="category">A calmer kind of together</span><h3>Everyone on the same page.</h3><p>Who’s doing pickup? What’s for dinner? Give the little details of family life a home of their own.</p><div class="prompt-example" aria-label="Example prompts for creating and updating this screen">
+            <p class="prompt-label">Start with a simple ask</p>
+            <blockquote>“Make a kitchen board with today’s plans, tonight’s dinner, and reminders for tomorrow.”</blockquote>
+            <p class="prompt-label">Then make it yours</p>
+            <blockquote>“Make tomorrow’s reminders bigger and keep them visible after dinner.”</blockquote>
+          </div><a class="text-link" href="/demos/family-dashboard.html">Explore the family board</a></div></article>
+        <article class="card"><a class="scene ted-scene" href="/demos/living-portrait.html" aria-label="Explore the living portrait"><img class="scene-photo" src="/showcase/ted-scene.webp" width="1536" height="1024" loading="lazy" alt="A portrait displayed in a cozy library"><img class="tablet-screen" src="/demos/ted/poster.jpg" loading="lazy" alt="Ted’s firelit painted portrait"></a><div class="card-copy"><span class="category">A double-take, every time</span><h3>A familiar face. A little magic.</h3><p>Turn a favorite photo into a quietly moving portrait. A blink, a breath, a little life in the frame.</p><div class="prompt-example" aria-label="Example prompts for creating and updating this screen">
+            <p class="prompt-label">Start with a simple ask</p>
+            <blockquote>“Turn this photo of Ted into a living portrait in a cozy, firelit library.”</blockquote>
+            <p class="prompt-label">Then make it yours</p>
+            <blockquote>“Make the movement more subtle, with just an occasional blink.”</blockquote>
+          </div><a class="text-link" href="/demos/living-portrait.html">Meet a living portrait</a></div></article>
+        <article class="card"><a class="scene loon-scene" href="/demos/loon-trail-report.html" aria-label="Explore the mountain report"><img class="scene-photo" src="/showcase/loon-scene.webp" width="1536" height="1024" loading="lazy" alt="A mountain report in a ski lodge"><img class="tablet-screen" src="/showcase/loon-screen.webp" loading="lazy" alt="An illustrative Loon Mountain trail report"></a><div class="card-copy"><span class="category">Whatever gets you out there</span><h3>Your happy place, at a glance.</h3><p>A mountain report by the door. Today’s workout in your gym. A screen for the things you love doing.</p><div class="prompt-example" aria-label="Example prompts for creating and updating this screen">
+            <p class="prompt-label">Start with a simple ask</p>
+            <blockquote>“Make a Loon Mountain board with a trail map and the latest reported trail conditions.”</blockquote>
+            <p class="prompt-label">Then make it yours</p>
+            <blockquote>“Make the open trails easier to spot and put the report time at the top.”</blockquote>
+          </div><a class="text-link" href="/demos/loon-trail-report.html">Explore the mountain report</a><a class="secondary-demo" href="/demos/fitness-dashboard.html">Or see the fitness dashboard</a></div></article>
+      </div>
+    </section>
+    <section class="how-section" id="how-it-works" aria-labelledby="how-title"><div class="shell how-layout"><div class="how-intro"><p class="eyebrow">From “what if” to right there</p><h2 id="how-title">You dream it.<br><em>Give it a frame.</em></h2><p>Start with one small thing that would make your day a little better. An agent like Muse can help turn your words into a preview, then work through the details with you.</p><a class="text-link" href="/agent-guide">Read the assistant setup guide</a></div><ol class="steps"><li><h3>Find its place.</h3><p>A tablet on the kitchen counter. A screen by the door. Pick the spot where a little help would go a long way.</p></li><li><h3>Tell your assistant.</h3><p>“Make us a board with tonight’s dinner and tomorrow’s plans.” Connect your assistant and work together on a preview.</p></li><li><h3>Make it part of home.</h3><p>Send the version you love to your tablet. When life changes, ask your assistant to change the screen with it.</p></li></ol></div></section>
+    <section class="shell final-cta"><span class="cta-spark" aria-hidden="true">✳</span><p class="eyebrow">A small screen. A lovely possibility.</p><h2>What will you<br><em>make room for?</em></h2><p>Give your tablet a new little purpose.</p><a class="button" href="https://vibedash-registry.onrender.com/portal">Set up your tablet</a><p class="setup-note">The setup portal currently opens as VibeDash.</p></section>
   </main>
-  <footer class="shell site-footer"><a href="/agent-guide">Build a dashboard with an assistant</a></footer>
+  <footer class="shell site-footer"><a class="brand" href="/">wonderframed<span class="brand-period">.</span></a><p>A little magic for everyday life.</p><a href="/agent-guide">For you & your assistant</a></footer>
 </body>
 </html>
