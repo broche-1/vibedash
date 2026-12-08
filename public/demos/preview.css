@@ -1,0 +1,34 @@
+:root { font: 18px/1.45 system-ui, sans-serif; }
+* { box-sizing: border-box; }
+body { margin: 0; }
+main { width: min(100%, 70rem); margin: auto; padding: clamp(1.15rem, 3vw, 2.5rem); }
+header { display: grid; gap: .35rem; margin-bottom: 1.3rem; }
+h1, h2, p { margin: 0; }
+h1 { font-size: clamp(2rem, 5vw, 3.1rem); letter-spacing: -.04em; line-height: 1.06; }
+h2 { font-size: 1.15rem; }
+.label { font-size: .75rem; letter-spacing: .1em; font-weight: 750; text-transform: uppercase; }
+.metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .65rem; margin-bottom: .85rem; }
+.metric, .tile { border-radius: .7rem; padding: .9rem 1rem; }
+.metric strong { display: block; font-size: clamp(1.3rem, 4vw, 2.2rem); line-height: 1.12; }
+.columns { display: grid; grid-template-columns: 1.2fr 1fr; gap: .85rem; }
+.tile { display: grid; gap: .6rem; align-content: start; min-width: 0; }
+.list { display: grid; gap: .45rem; margin: 0; padding: 0; list-style: none; }
+.list li { display: flex; justify-content: space-between; gap: .6rem; padding-block: .35rem; border-bottom: 1px solid currentColor; }
+.fitness-screen { background: #102b24; color: #eff6dc; }
+.fitness-screen .metric, .fitness-screen .tile { background: #1c4035; }
+.fitness-screen .label, .fitness-screen .metric strong { color: #d8ed9b; }
+.fitness-screen .list li { border-color: #436456; }
+.chart { display: flex; gap: .42rem; align-items: flex-end; height: 5rem; }
+.chart i { flex: 1; height: var(--height); background: #92be7a; border-radius: .2rem .2rem 0 0; }
+.loon-screen { background: #e4f0f3; color: #193944; }
+.loon-screen .metric, .loon-screen .tile { background: #fbfdfd; }
+.loon-screen .label { color: #476873; }
+.loon-screen .list li { border-color: #d6e3e7; }
+.legend { display: flex; gap: .75rem; flex-wrap: wrap; font-size: .82rem; }
+.open { color: #156142; }
+.closed { color: #a13336; }
+.unknown { color: #536973; }
+.schematic { height: 8.5rem; position: relative; background: #dcebed; border-radius: .4rem; overflow: hidden; }
+.schematic i { position: absolute; inset: 0; background: #afcbd0; clip-path: polygon(0 100%, 17% 59%, 27% 70%, 48% 14%, 72% 67%, 82% 46%, 100% 100%); }
+.schematic b { position: absolute; transform: rotate(var(--angle)); transform-origin: left; left: var(--x); top: var(--y); width: var(--width); border-top: .22rem solid; border-radius: 1rem; }
+@media (max-width: 560px) { .columns { grid-template-columns: 1fr; } .metric { padding: .6rem; } }
