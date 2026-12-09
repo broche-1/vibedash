@@ -1,0 +1,16 @@
+# Opt-in Android managed-app smoke test
+
+These fixtures are intentionally separate from the household app's default test run. Use an isolated test application ID and registry database; never assign the probe to a household frame as part of an unattended check.
+
+1. Copy the Android project into a temporary checkout. Keep namespace `com.vibedash.runtime`, use application ID `com.vibedash.runtime.managedsmoke`, and set `testInstrumentationRunner = "android.test.InstrumentationTestRunner"`. Add `useLibrary("android.test.runner")` and `useLibrary("android.test.base")` in that temporary Android configuration only.
+2. Put `ManagedRuntimeTest.java` in the temporary project's `app/src/androidTest/java/com/vibedash/runtime/`. Build `:app:assembleDebug :app:assembleDebugAndroidTest` and install both APKs into the development emulator.
+3. Use an isolated customer-configured registry and device identity. If testing localhost HTTPS, use a fresh localhost test certificate trusted only by the temporary debug build; do not disable certificate validation or add test trust to production. Android 30 Google APIs emulators support an ADB reverse mapping for HTTPS after `adb root`. Restore the mapping/root state afterward.
+4. Open the test app so it reports capabilities. Upload `probe.html` with the managed candidate API, preview/approve it, and assign it. Wait for the matching `health.displayed.id` before running instrumentation.
+5. Run `adb shell am instrument -w com.vibedash.runtime.managedsmoke.test/android.test.InstrumentationTestRunner`. It checks rendered content, a blocked network fetch, an isolated app origin, removed/non-restorable WebRTC constructors, blocked top navigation, and a real button handler that persists its score.
+6. Disconnect the test registry (for a localhost reverse mapping: `adb reverse --remove tcp:443`) and repeat instrumentation. A successful cold start demonstrates package reopening and local save continuity without registry access. Restore connectivity afterward. The instrumentation runner may terminate the app when it exits; explicitly reopen it before waiting for later assignment polls.
+7. Upload a new release with the same app ID and a changed heading, assign it, and verify the score survives. Upload a candidate with an inline uncaught JavaScript error: it should report `app_script_error` and retain the previous display. Exercise rollback to the earlier confirmed release. A different app ID must have separate saves.
+8. Unpair the isolated device and verify package cache and its recorded app-origin storage are cleared when the app next polls. Return the emulator to the household app without changing its assignment.
+
+The probe's direct localStorage use is intentional for the native storage test. It is not meant for the opaque-origin portal preview, where storage is unavailable. Use a preview fixture that catches storage failures when checking that UI.
+
+The source tree's Python/relay tests cover auth, preview CSP/CSRF, idempotency, quota, stale/unsupported assignments, version retention/deletion, attestation, rollback, and unpairing. This optional test covers actual Android WebView behavior, not physical tablet audio, touch size, or performance.

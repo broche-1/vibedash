@@ -49,7 +49,55 @@ internal class DeviceRegistry private constructor(
         return match.groupValues[1]
     }
 
-    fun isManagedContent(url: Uri): Boolean = isManagedDashboard(url) || mediaFileName(url) != null
+    fun appReleaseId(url: Uri): String? {
+        val path = url.encodedPath ?: return null
+        val match = Regex("/v1/device/apps/([a-f0-9]{32})").matchEntire(path) ?: return null
+        return match.groupValues[1].takeIf { base.resolve(path).toString() == url.toString() }
+    }
+
+    fun downloadApp(url: Uri, directory: File): ManagedAppView.Package {
+        val id = requireNotNull(appReleaseId(url))
+        check(directory.isDirectory || directory.mkdirs())
+        directory.listFiles()?.filter { it.extension == "part" }?.forEach { it.delete() }
+        val target = directory.resolve("$id.json")
+        if (target.isFile) {
+            runCatching { ManagedAppView.read(target, id) }.getOrNull()?.let { return it }
+            target.delete()
+        }
+        val temporary = File.createTempFile("app-", ".part", directory)
+        val connection = base.resolve(url.encodedPath!!).toURL().openConnection() as HttpsURLConnection
+        try {
+            connection.instanceFollowRedirects = false
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.setRequestProperty("Accept-Encoding", "identity")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            check(connection.responseCode == 200)
+            val size = connection.contentLengthLong
+            check(size in 1..(8L * ManagedAppView.MAX_HTML_BYTES))
+            var total = 0L
+            connection.inputStream.use { source -> temporary.outputStream().use { output ->
+                val buffer = ByteArray(64 * 1024)
+                while (true) {
+                    if (Thread.currentThread().isInterrupted) throw CancellationException()
+                    val count = source.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    check(total <= size)
+                    output.write(buffer, 0, count)
+                }
+            } }
+            check(total == size)
+            ManagedAppView.read(temporary, id)
+            check(temporary.renameTo(target))
+            return ManagedAppView.read(target, id)
+        } finally {
+            connection.disconnect()
+            temporary.delete()
+        }
+    }
+
+    fun isManagedContent(url: Uri): Boolean = isManagedDashboard(url) || mediaFileName(url) != null || appReleaseId(url) != null
 
     fun downloadMedia(url: Uri, directory: File): File {
         val name = requireNotNull(mediaFileName(url))
@@ -139,6 +187,11 @@ internal class DeviceRegistry private constructor(
             connection.setRequestProperty("Authorization", "Bearer $token")
             if (path == "/v1/device/assignment") {
                 connection.setRequestProperty("X-VibeDash-Displayed-Deployment", displayedId ?: "none")
+                connection.setRequestProperty("X-VibeDash-Runtime", JSONObject()
+                    .put("android_sdk", android.os.Build.VERSION.SDK_INT)
+                    .put("vibedash_version", BuildConfig.VERSION_NAME)
+                    .put("webview_version", android.webkit.WebView.getCurrentWebViewPackage()?.versionName ?: "unknown")
+                    .put("managed_apps_v1", true).toString())
             }
             connection.requestMethod = method
             if (body != null) {

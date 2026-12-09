@@ -45,6 +45,9 @@ class MainActivity : Activity() {
         RENDERER("renderer_exited", R.string.renderer_exited),
         DOWNLOAD("download_response", R.string.dashboard_download),
         DASHBOARD_EMPTY("dashboard_empty", R.string.dashboard_empty),
+        APP_DOWNLOAD("app_download", R.string.app_download_failed),
+        APP_SCRIPT("app_script_error", R.string.app_script_failed),
+        APP_RUNTIME("app_runtime_unsupported", R.string.app_runtime_unsupported),
         MEDIA_DOWNLOAD("media_download", R.string.media_download_failed),
         MEDIA_DECODE("media_decode", R.string.media_decode_failed),
         TIMEOUT("load_timeout", R.string.load_failed),
@@ -149,6 +152,7 @@ class MainActivity : Activity() {
         foreground = true
         (displayedPage?.view as? ArtworkView)?.setForeground(true)
         (loadingPage?.view as? ArtworkView)?.setForeground(true)
+        (displayedPage?.view as? ManagedAppView)?.onResume()
         startPolling()
         scheduleAutoRefresh()
     }
@@ -310,7 +314,10 @@ class MainActivity : Activity() {
     }
 
     private fun clearAssignment(device: DeviceRegistry) {
-        assignments.edit().remove(device.cacheKey).remove("${device.cacheKey}:deployment").apply()
+        assignments.getStringSet("${device.cacheKey}:app-origins", emptySet()).orEmpty().toSet()
+            .forEach { android.webkit.WebStorage.getInstance().deleteOrigin(it) }
+        assignments.edit().remove(device.cacheKey).remove("${device.cacheKey}:deployment")
+            .remove("${device.cacheKey}:app-origins").apply()
         pendingReport.set(null)
         displayedDeploymentId.set(null)
         discardLoadingPage()
@@ -318,7 +325,11 @@ class MainActivity : Activity() {
         displayedPage = null
         previous?.let(::dispose)
         val cache = cacheDir.resolve("media/${device.cacheKey}")
-        mediaExecutor.execute { cache.deleteRecursively() }
+        mediaExecutor.execute {
+            cache.deleteRecursively()
+            val apps = filesDir.resolve("apps/${device.cacheKey}")
+            apps.deleteRecursively()
+        }
         updateRefreshControls()
         scheduleAutoRefresh()
     }
@@ -327,6 +338,7 @@ class MainActivity : Activity() {
         foreground = false
         (displayedPage?.view as? ArtworkView)?.setForeground(false)
         (loadingPage?.view as? ArtworkView)?.setForeground(false)
+        (displayedPage?.view as? ManagedAppView)?.onPause()
         checkingRefresh = false
         screen.removeCallbacks(autoRefresh)
         screen.removeCallbacks(hideArtworkControls)
@@ -377,6 +389,10 @@ class MainActivity : Activity() {
         destination: Uri = requireNotNull(assignment.url),
     ) {
         val device = registry
+        if (device != null && device.appReleaseId(destination) != null) {
+            openManagedApp(device, assignment, destination, restoring, manual)
+            return
+        }
         if (device != null && device.mediaFileName(destination) != null) {
             openArtwork(device, assignment, destination, restoring, manual)
             return
@@ -479,6 +495,39 @@ class MainActivity : Activity() {
         page.view.postDelayed(timeout, timeoutMillis)
     }
 
+    private fun openManagedApp(
+        device: DeviceRegistry, assignment: DeviceRegistry.State.Assigned, url: Uri,
+        restoring: Boolean, manual: Boolean,
+    ) {
+        discardLoadingPage()
+        val view = ManagedAppView(this)
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+        view.isFocusable = false
+        val page = Page(view, assignment, restoring, refreshing = false, manual = manual)
+        loadingPage = page
+        updateRefreshControls()
+        scheduleAutoRefresh()
+        attachCandidate(page, 45_000)
+        if (!ManagedAppView.supported()) { failPage(page, LoadFailure.APP_RUNTIME); return }
+        page.download = mediaExecutor.submit {
+            val result = runCatching { device.downloadApp(url, filesDir.resolve("apps/${device.cacheKey}")) }
+            runOnUiThread {
+                if (loadingPage !== page) return@runOnUiThread
+                val app = result.getOrNull()
+                if (app == null) { failPage(page, LoadFailure.APP_DOWNLOAD); return@runOnUiThread }
+                val originKey = "${device.cacheKey}:app-origins"
+                val origins = assignments.getStringSet(originKey, emptySet()).orEmpty().toMutableSet()
+                origins.add(ManagedAppView.origin(device.cacheKey, app.appId))
+                assignments.edit().putStringSet(originKey, origins).apply()
+                view.show(app, device.cacheKey, { if (loadingPage === page) revealPage(page) }) { code ->
+                    val failure = LoadFailure.entries.firstOrNull { it.code == code } ?: LoadFailure.APP_SCRIPT
+                    if (loadingPage === page) failPage(page, failure)
+                    else if (displayedPage === page) report(page, "failed", failure.code)
+                }
+            }
+        }
+    }
+
     private fun openArtwork(
         device: DeviceRegistry,
         assignment: DeviceRegistry.State.Assigned,
@@ -545,6 +594,7 @@ class MainActivity : Activity() {
         displayedDeploymentId.set(page.assignment.deploymentId)
         previous?.let(::dispose)
         pruneMediaCache(page, previous)
+        pruneAppCache(page, previous)
         statusView?.let(screen::removeView)
         statusView = null
         page.view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
@@ -666,6 +716,21 @@ class MainActivity : Activity() {
         screen.removeView(page.view)
         (page.view as? ArtworkView)?.release()
         (page.view as? WebView)?.destroy()
+    }
+
+    private fun pruneAppCache(page: Page, previous: Page?) {
+        val device = registry ?: return
+        val id = page.assignment.url?.let(device::appReleaseId) ?: return
+        val previousId = previous?.assignment?.url?.let(device::appReleaseId)
+        val directory = filesDir.resolve("apps/${device.cacheKey}")
+        mediaExecutor.execute {
+            directory.resolve("$id.json").setLastModified(System.currentTimeMillis())
+            val keep = mutableSetOf("$id.json")
+            if (previousId != null) keep.add("$previousId.json")
+            else directory.listFiles()?.filter { it.extension == "json" && it.name !in keep }
+                ?.maxByOrNull { it.lastModified() }?.let { keep.add(it.name) }
+            directory.listFiles()?.filter { it.name !in keep }?.forEach { it.delete() }
+        }
     }
 
     private fun pruneMediaCache(page: Page, previous: Page?) {

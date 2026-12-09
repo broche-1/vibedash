@@ -1,0 +1,7 @@
+<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>body{background:#eef3df;color:#193c2d;font:28px system-ui;padding:32px}button{font:inherit;padding:24px;border-radius:20px}</style></head><body><h1>Managed app isolation probe</h1><p id="state">Starting</p><button id="tap">Feed Ted</button><p id="net">Checking network</p><script>
+var visits=+(localStorage.getItem('visits')||0)+1;localStorage.setItem('visits',visits);
+var score=+(localStorage.getItem('score')||0);
+function show(){document.getElementById('state').textContent='Visits: '+visits+' | Score: '+score+' | Origin: '+location.hostname;}
+document.getElementById('tap').onclick=function(){score++;localStorage.setItem('score',score);show();};show();
+fetch('https://localhost/should-never-arrive').then(function(){document.getElementById('net').textContent='FAIL: network allowed';}).catch(function(){document.getElementById('net').textContent='PASS: network blocked';});
+</script></body></html>

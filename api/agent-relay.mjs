@@ -11,6 +11,15 @@ function registryPath(search, method) {
     if (operation === "publish" && method === "POST") return "/v1/agent/publish";
     if (operation === "rollback" && method === "POST") return "/v1/agent/rollback";
     const id = search.get("id");
+    if (operation === "capabilities" && method === "GET") return "/v1/agent/capabilities";
+    if (operation === "apps" && ["GET", "POST"].includes(method)) return "/v1/agent/apps";
+    if (/^[a-f0-9]{32}$/.test(id ?? "")) {
+        if (operation === "app" && ["GET", "DELETE"].includes(method)) return `/v1/agent/apps/${id}`;
+        if (operation === "app-assign" && method === "POST") return `/v1/agent/apps/${id}/assign`;
+        if (operation === "app-archive" && method === "POST") return `/v1/agent/apps/${id}/archive`;
+        if (operation === "app-verify" && method === "POST") return `/v1/agent/apps/${id}/verify`;
+        if (operation === "app-source" && method === "GET") return `/v1/agent/apps/${id}/source`;
+    }
     if (operation === "status" && method === "GET" && /^[a-f0-9]{32}$/.test(id ?? "")) {
         return `/v1/agent/deployments/${id}`;
     }
@@ -39,7 +48,7 @@ export default {
             const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
             if (contentType !== "application/json") return json({error: "Use application/json."}, 415);
             body = await request.arrayBuffer();
-            const limit = path === "/v1/agent/publish" ? 262_144 : JSON_LIMIT;
+            const limit = path === "/v1/agent/apps" ? 2 * 1024 * 1024 : path === "/v1/agent/publish" ? 262_144 : JSON_LIMIT;
             if (body.byteLength > limit) return json({error: "Request body is too large."}, 413);
             headers["Content-Type"] = "application/json";
         }
@@ -49,6 +58,12 @@ export default {
                 method: request.method, headers, body,
                 redirect: "error", signal: AbortSignal.timeout(5000),
             });
+            if (path.endsWith("/source") && response.headers.get("content-type")?.startsWith("text/plain")) {
+                return new Response(await response.text(), {status: response.status, headers: {
+                    "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store",
+                    "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "default-src 'none'; sandbox",
+                }});
+            }
             if (!response.headers.get("content-type")?.startsWith("application/json")) {
                 return json({error: "The registry did not return an API response."}, 502);
             }

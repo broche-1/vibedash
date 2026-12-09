@@ -5,7 +5,7 @@ function starterMessage(button) {
     const idea = button.dataset.idea;
     const tablet = button.closest("[data-tablet]").dataset.tablet;
     return `Help me set up the ${starters[idea]} for my VibeDash tablet “${tablet}”. Read this starter brief for the design and publishing steps: ${briefOrigin}${idea}.md
- For interactive apps, deploy a standalone HTTPS app, not an assistant share or preview page. Follow the guide’s runtime compatibility checks, verify the target Android WebView, and test the real task inside VibeDash; active status alone is not proof it works.`;
+ For self-contained interactive apps, prefer VibeDash managed app publishing: discover capabilities, upload a candidate, show the private preview, then assign the approved version. No separate hosting login is needed. Use standalone HTTPS hosting for apps needing network access. Never deploy an assistant share or preview wrapper. Follow the guide’s runtime compatibility checks, verify the target Android WebView, and test the real task inside VibeDash; active status alone is not proof it works.`;
 }
 
 for (const button of document.querySelectorAll("[data-copy]")) {

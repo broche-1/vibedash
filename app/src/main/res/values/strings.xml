@@ -33,4 +33,7 @@
     <string name="artwork_controls">Artwork. Tap to show refresh controls.</string>
     <string name="media_download_failed">VibeDash couldn’t download the artwork. Check Wi-Fi and try again.</string>
     <string name="media_decode_failed">This artwork file couldn’t be displayed.</string>
+    <string name="app_download_failed">The app could not be downloaded or verified. The previous screen is kept when available.</string>
+    <string name="app_script_failed">The app reported a JavaScript error. Ask your assistant to check this release.</string>
+    <string name="app_runtime_unsupported">This app needs Android System WebView 120 or newer. Update WebView, then retry.</string>
 </resources>

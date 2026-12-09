@@ -21,11 +21,12 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth
+    from . import agent_connect, media, portal_auth, interactive
 else:
     import agent_connect
     import media
     import portal_auth
+    import interactive
 
 token_hash = portal_auth.token_hash
 
@@ -47,6 +48,9 @@ DEPLOYMENT_FAILURES = {
     "dashboard_empty": "The dashboard opened without visible content",
     "media_download": "The tablet could not download the artwork",
     "media_decode": "The tablet could not play or display the artwork",
+    "app_download": "The tablet could not verify the app download",
+    "app_script_error": "The app reported a JavaScript error",
+    "app_runtime_unsupported": "Update VibeDash or Android System WebView for this app",
     "load_timeout": "The page did not become visible in time",
 }
 
@@ -139,6 +143,7 @@ def connect(path):
         """)
         agent_connect.initialize(db)
         media.initialize(db)
+        interactive.initialize(db)
     return db
 
 
@@ -305,6 +310,10 @@ def revoke_agent_credentials(db, device_id):
 def unpair_device(db, device_id):
     db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
     revoke_agent_credentials(db, device_id)
+    db.execute("DELETE FROM app_tombstones WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM app_verifications WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM app_releases WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM device_runtimes WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_heartbeats WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM rollback_sources WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployment_failures WHERE device_id = ?", (device_id,))
@@ -325,7 +334,41 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
 
-    class Handler(BaseHTTPRequestHandler):
+    class Handler(interactive.HandlerMixin, BaseHTTPRequestHandler):
+        app_origin = google_signin.origin.rstrip("/") if google_signin else None
+        app_hash = staticmethod(token_hash)
+        app_failure_label = staticmethod(lambda code: DEPLOYMENT_FAILURES.get(code, "The app could not open"))
+
+        def app_connect(self):
+            return closing(connect(path))
+
+        def app_current(self, db, device_id):
+            return deployment(db, device_id)
+
+        def app_assign(self, db, device_id, release_id, data):
+            identifier = data.get("id")
+            if not valid_deployment_id(identifier) or identifier == release_id:
+                raise ValueError("Use a new deployment id, separate from the release id.")
+            app = interactive.find(db, device_id, release_id)
+            if not app or app["archived"]:
+                raise ValueError("Choose a non-archived app release.")
+            url = self.app_origin + interactive.DEVICE_PATH + release_id
+            old = deployment(db, device_id, identifier)
+            if old:
+                if old["url"] != url or old.get("rollback_of"):
+                    raise FileExistsError("Deployment id already used for another request.")
+                return {**old, "app": app}
+            current = deployment(db, device_id)
+            if "current_id" not in data or data["current_id"] != (current["id"] if current else None):
+                raise ValueError("The screen changed. Review its current deployment before assigning this app.")
+            target = interactive.runtime(db, device_id)
+            if not target or not target.get("managed_apps_v1"):
+                raise ValueError("Update and open VibeDash on the tablet before assigning managed apps.")
+            version = target.get("webview_version", "").split(".")[0]
+            if not version.isdigit() or int(version) < interactive.MIN_WEBVIEW_MAJOR:
+                raise ValueError("Update Android System WebView to version 120 or newer.")
+            return {**assign_device(db, device_id, url, identifier), "app": app}
+
         def bearer_token(self):
             scheme, _, token = self.headers.get("Authorization", "").partition(" ")
             if scheme.lower() == "bearer" and re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
@@ -445,7 +488,13 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 except (BrokenPipeError, ConnectionResetError):
                     return
 
+        def do_DELETE(self):
+            if not self.dispatch_apps("DELETE"):
+                self.send_error(404)
+
         def do_POST(self):
+            if self.dispatch_apps("POST"):
+                return
             if google_signin and (match := re.fullmatch(r"/v1/connect/([a-f0-9]{32})/start", self.path)):
                 self.assistant_request(match[1], start=True)
                 return
@@ -506,6 +555,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.dispatch_apps("GET"):
+                return
             if match := media.DEVICE_ROUTE.fullmatch(self.path):
                 self.device_media(*match.groups())
                 return
@@ -540,7 +591,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.dashboard_preview()
                 return
             assets = {"/portal/pair.js": "text/javascript", "/portal/starters.js": "text/javascript",
-                      "/portal/home.css": "text/css"}
+                      "/portal/home.css": "text/css", "/portal/apps.js": "text/javascript"}
             if route in assets and (google_signin or portal_password is not None):
                 body = (portal_files / route.rsplit("/", 1)[1]).read_bytes()
                 self.send_body(200, f"{assets[route]}; charset=utf-8", body)
@@ -581,6 +632,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     ).fetchone()
                     if row:
                         desired = deployment(db, row[0])
+                        interactive.record_runtime(db, row[0], self.headers.get("X-VibeDash-Runtime"))
                         if heartbeat:
                             record_heartbeat(db, row[0], displayed, int(time.time()))
                     else:
@@ -636,7 +688,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 elif start:
                     try:
                         code = agent_connect.request(db, connection, identifier, token_hash(token))
-                    except ValueError as error:
+                    except (ValueError, FileExistsError) as error:
                         status, payload = 409, {"error": str(error)}
                     else:
                         if connection.approved:
@@ -652,8 +704,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             "Tell the user the six-digit approval_code and ask them to enter it on the VibeDash setup screen. Wait for approval.",
                             f"Poll GET {self.path} with the same bearer credential, at most every 5 seconds. When status is connected, the same credential can use GET /v1/agent/device and the VibeDash deployment API on this origin.",
                             "Confirm you are connected before proposing a first dashboard. Ask the user what would help in this room and obtain approval before replacing a page.",
-                            "Read the agent guide before building or publishing. Interactive apps need standalone HTTPS app URLs, not assistant share or preview wrappers. Check the target Android WebView and verify the actual task inside VibeDash; active status only confirms the outer page opened.",
+                            "Read the agent guide before building or publishing. Discover GET /v1/agent/capabilities. Self-contained interactive apps use POST /v1/agent/apps for candidate upload and POST /v1/agent/apps/{release_id}/assign after preview approval; no hosting account is needed. Apps needing network access require standalone HTTPS hosting. Never assign assistant share/preview wrappers. Check the target Android WebView and verify the actual task inside VibeDash; active status only confirms the outer page opened.",
                         ],
+                        "capabilities_url": "/v1/agent/capabilities",
                         "agent_guide": "https://vibedash-phi.vercel.app/agent-guide",
                     }
                 elif not connection.credential_hash or not hmac.compare_digest(
@@ -721,14 +774,19 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         elif rollback:
                             payload = rollback_device(db, row[0], deployment_id, target_id, current_id)
                         else:
-                            payload = assign_device(db, row[0], url, deployment_id)
+                            match = re.fullmatch(re.escape(self.app_origin or "") + r"/v1/device/apps/([a-f0-9]{32})", url)
+                            if match:
+                                payload = self.app_assign(db, row[0], match[1], data)
+                            else:
+                                payload = assign_device(db, row[0], url, deployment_id)
                         status = 202
-                    except ValueError as error:
+                    except (ValueError, FileExistsError) as error:
                         status, payload = 409, {"error": str(error)}
                 elif self.path == "/v1/agent/device":
                     owner = db.execute("SELECT name FROM device_owners WHERE device_id = ?", (row[0],)).fetchone()
                     status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0]),
                                             "health": device_health(db, row[0], int(time.time())),
+                                            "capabilities": interactive.capabilities(), "runtime": interactive.runtime(db, row[0]),
                                             **({"device_name": owner[0]} if owner else {})}
                 elif self.path == "/v1/agent/deployments":
                     status, payload = 200, {"deployments": deployment_records(db, row[0], limit=HISTORY_LIMIT)}
@@ -968,7 +1026,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
             prompt = ("Please connect to my VibeDash screen using this setup link: " + share
-                      + "\nRead the supplied agent guide before building or publishing. For interactive apps, use a standalone HTTPS app URL rather than an assistant share/preview page. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
+                      + "\nRead the supplied agent guide before building or publishing. For self-contained interactive apps, prefer VibeDash managed app publishing (candidate upload, private preview, then approved assignment), with no separate hosting account. Discover capabilities first. Never deploy an assistant share/preview wrapper. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
             template = Template((portal_files / "connect.html").read_text(encoding="utf-8"))
             page = template.substitute(
                 title=f"Connect {escape(name)}", assistant=escape(name),
@@ -1116,7 +1174,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             restored = rollback_device(db, device_id, *ids)
                             message = f"Rollback for {name}: {restored['status']}."
                         elif action == "assign":
-                            assign_device(db, device_id, app_url(form.get("url", "").strip()))
+                            target_url = app_url(form.get("url", "").strip())
+                            if target_url.startswith((self.app_origin or "") + interactive.DEVICE_PATH):
+                                raise ValueError("Assign managed apps from the App library after previewing them.")
+                            assign_device(db, device_id, target_url)
                             message = f"Page assigned to {name}."
                         elif action == "assistant":
                             identifier = agent_connect.create(db, device_id, form.get("provider"), int(time.time()))
@@ -1175,6 +1236,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 last_seen = (f' · Last check-in <time datetime="{health["last_seen"]}">{health["last_seen"]}</time>'
                              if health["last_seen"] else "")
                 reported = health["displayed"]
+                with closing(connect(path)) as runtime_db:
+                    runtime_info = interactive.runtime(runtime_db, device_id)
                 display = (f'<p>Last reported on screen: <code>{escape(reported["url"])}</code></p>'
                            if reported else "<p>No displayed release reported.</p>")
                 title_tag = "h1" if index == 0 else "h2"
@@ -1185,6 +1248,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         <span class="pill">{health['status'].capitalize()}</span>
                         <p class="muted">Deployment status: {status_label}</p>
                       </header>""")
+                if google_signin:
+                    cards.append(f'<p><a href="/portal/apps?{urlencode({"device": device_id})}">Apps · upload, preview, and manage</a></p>')
+                if runtime_info:
+                    cards.append(f'<p class="muted">VibeDash {escape(runtime_info.get("vibedash_version", "unknown"))} · Android API {runtime_info["android_sdk"]} · WebView {escape(runtime_info["webview_version"])}</p>')
                 media_preview = self.media_release(reported["url"]) if reported else None
                 if reported and account.subject is not None and (media_preview or self.managed_release_id(reported["url"])):
                     preview_query = escape(urlencode({"device": device_id, "release": reported["id"]}))

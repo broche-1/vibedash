@@ -88,3 +88,8 @@ dialog::backdrop { background: #142b2477; }
 .starter, .starter-body, .starter-prompts { min-width: 0; }
 .starter-body { overflow-wrap: anywhere; }
 .starter-visual img { object-fit: contain; color: #fff; }
+.app-preview { display: block; width: 100%; height: min(65vh, 700px); min-height: 320px; border: 1px solid #91a399; border-radius: .8rem; background: white; margin-block: 1rem; }
+main > .panel, main > form { margin-block: 1rem; }
+code { overflow-wrap: anywhere; }
+
+select { width: 100%; min-height: 2.75rem; padding: .55rem .75rem; border: 1px solid #91a399; border-radius: .5rem; font: inherit; color: inherit; background: white; }
