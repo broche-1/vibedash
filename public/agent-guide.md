@@ -16,7 +16,7 @@ A reusable request is: “Protect this dashboard with the tablet’s parent PIN.
 
 Discover `GET /v1/agent/device` and `GET /v1/agent/capabilities` first. Only enable the collection when `runtime.launcher_v1` is true (VibeDash 0.3.0+). The library opens on Home after startup and does not switch away from a running experience when ordinary content updates arrive. Begin with the household’s current approved experience; do not populate sample tiles without asking.
 
-Use `GET /v1/agent/launcher` for the collection and its `revision`. Send JSON to `POST /v1/agent/launcher` with the latest revision and one action below. These routes use the existing device-scoped agent bearer credential. The Vercel relay exposes the same `/v1/agent/launcher` route and methods. Re-read after a stale revision error; preserve unrelated settings.
+Use `GET /v1/agent/launcher` for the collection and its `revision`. Send JSON to `POST /v1/agent/launcher` with the latest revision and one action below. These routes use the existing device-scoped agent bearer credential. Use the registry origin supplied by the assistant connection. If an operator has configured `VIBEDASH_AGENT_UPSTREAM`, the optional Vercel relay exposes the same `/v1/agent/launcher` route and methods; an unconfigured relay returns 503, so use the connected registry directly. Re-read after a stale revision error; preserve unrelated settings.
 
 | Action | Additional fields | Result |
 | --- | --- | --- |
