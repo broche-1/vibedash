@@ -1039,10 +1039,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 return
             self.starter_page(owner[0], "Dashboard ideas", provider)
 
-        def assistant_launch(self, provider):
+        def assistant_launch(self, provider, label=None):
             name, _, launch = agent_connect.PROVIDERS[provider]
             if launch:
-                return f'<a class="button" href="{launch}" target="_blank" rel="noopener noreferrer">Open {escape(name)}</a>'
+                return f'<a class="button" href="{launch}" target="_blank" rel="noopener noreferrer">{escape(label or ("Open " + name))}</a>'
             return ""
 
         def assistant_setup(self, account, identifier, message="", status=200):

@@ -94,9 +94,12 @@ def device_card(handler, db, account, info):
     if account.subject is not None:
         if has_agent:
             assistant = agent_connect.PROVIDERS[provider][0] if provider else 'Your assistant'
-            launch = handler.assistant_launch(provider) if provider else ''
-            body += f'''<section class="agent-handoff" aria-label="Your assistant"><div class="agent-status"><span class="agent-mark" aria-hidden="true">✦</span><div><strong>{esc(assistant)} is connected</strong><p>Ask for a change. Your assistant handles the setup.</p></div></div>
-            <details class="request-composer"><summary class="button">Ask your assistant for a change <span aria-hidden="true">↗</span></summary><div class="request-content">
+            launch = handler.assistant_launch(provider, 'Ask your assistant for a change') if provider else ''
+            body += f'''<section class="agent-handoff" aria-label="Your assistant"><div class="agent-status"><span class="agent-mark" aria-hidden="true">✦</span><div><strong>{esc(assistant)} is connected</strong><p>Ask for a change. Your assistant handles the setup.</p></div></div>'''
+            if launch:
+                body += launch + '</section>'
+            else:
+                body += f'''<details class="request-composer"><summary class="button">Ask your assistant for a change <span aria-hidden="true">↗</span></summary><div class="request-content">
               <label>What would you like to change?<textarea data-change rows="3" placeholder="Add a dinner board, change a game, or protect a dashboard…"></textarea></label>
               <div class="request-examples" aria-label="Example requests"><button type="button" data-suggestion="Add a dinner board to this tablet.">Add a dinner board</button><button type="button" data-suggestion="Help me protect a dashboard with the tablet’s parent PIN. Ask which dashboard if needed.">Protect a dashboard</button><button type="button" data-suggestion="Help me change the experiences available on Home.">Change Home</button></div>
               <button type="button" data-copy-change>Copy request</button><p class="handoff-feedback" role="status" aria-live="polite" data-change-feedback>Copy the request, then paste it into your assistant’s chat. Nothing is sent automatically.</p>{launch}

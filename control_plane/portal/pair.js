@@ -42,14 +42,3 @@ if (copy) {
         }
     });
 }
-const share = document.querySelector("#share-setup");
-if (share && navigator.share) {
-    share.hidden = false;
-    share.addEventListener("click", async () => {
-        try {
-            await navigator.share({text: setup.value});
-        } catch (error) {
-            if (error.name !== "AbortError") feedback.textContent = "You can copy and send the setup message instead.";
-        }
-    });
-}
