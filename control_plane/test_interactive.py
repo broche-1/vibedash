@@ -125,6 +125,12 @@ class InteractiveTests(unittest.TestCase):
         status, _, body = self.http('GET','/portal/apps?device=kitchen',cookie=cookie)
         self.assertEqual(status,200)
         self.assertIn(b'Breakfast',body)
+        self.http('POST','/v1/device/report',f'Bearer {self.tablet}',data={'id':'b'*32,'status':'active'})
+        self.http('GET','/v1/device/assignment',f'Bearer {self.tablet}',displayed='b'*32)
+        home = self.http('GET','/portal',cookie=cookie)[2]
+        self.assertIn(b'A managed app was last reported on screen.',home)
+        self.assertNotIn(b'An external page was last reported on screen.',home)
+
 
     def test_versions_saves_rollback_retention_and_unpair(self):
         self.configure()

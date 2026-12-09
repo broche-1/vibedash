@@ -1273,7 +1273,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         <figcaption>{caption} · { "Artwork" if media_preview else "Dashboard" } preview</figcaption>
                       </figure>""")
                 elif reported:
-                    cards.append('<p class="muted">An external page was last reported on screen.</p>')
+                    app_match = re.fullmatch(re.escape(self.app_origin or "") + interactive.DEVICE_PATH + r"([a-f0-9]{32})", reported["url"])
+                    if app_match and account.subject is not None:
+                        query = escape(urlencode({"device": device_id, "id": app_match[1]}))
+                        cards.append(f'<p class="muted">A managed app was last reported on screen. <a href="/portal/apps/preview?{query}">Preview this version</a></p>')
+                    else:
+                        cards.append('<p class="muted">An external page was last reported on screen.</p>')
 
                 picker = ""
                 if account.subject is not None:
