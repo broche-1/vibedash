@@ -4,6 +4,10 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/v1/agent/household",
+      "destination": "/api/agent-relay?operation=household"
+    },
+    {
       "source": "/v1/agent/launcher",
       "destination": "/api/agent-relay?operation=launcher"
     },

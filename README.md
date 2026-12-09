@@ -20,6 +20,12 @@ Open **VibeDash** from the launcher on an Android 11 or newer device. Use a stoc
 - With Wi-Fi off, open the app and check that a failed load offers **Try again**. Reconnect and retry.
 - Swipe from a screen edge to reveal Android’s system bars and leave the app.
 
+## Shared household access
+
+A tablet can belong to up to eight parents using separate Google accounts. Existing single-owner records migrate in place. Invite another parent through the connected agent (`GET/POST /v1/agent/household`) or **Access & removal → Parents & household access**. Invitations grant equal management access, expire after 24 hours, are single-use, and require an explicit accept after sign-in. Links contain no tablet credential; invitation records store token hashes. The short-lived Google sign-in handoff preserves the invitation until the recipient can accept it.
+
+Removing a parent revokes their attributed agent credentials and pending invitations without changing the screen, library, PIN, or other parents. The final parent cannot leave without explicitly unpairing the tablet. Unpairing affects every parent. See the [agent guide](public/agent-guide.md#share-a-tablet-with-another-parent) for the authorized invitation workflow.
+
 ## Family launcher and parent PIN
 
 VibeDash 0.3.0 adds an opt-in native Home screen with up to 32 experience tiles and optional six-digit parent PIN protection. Agents configure it through `GET/POST /v1/agent/launcher`; the [agent guide](public/agent-guide.md#configure-the-family-launcher-through-an-agent) documents fields, capabilities, and authorization. The portal’s Family launcher page is a fallback. No PIN is set by default.

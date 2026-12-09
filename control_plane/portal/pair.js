@@ -1,3 +1,12 @@
+const invitation = new URLSearchParams(window.location.hash.slice(1)).get("invite");
+if (invitation && /^[A-Za-z0-9_-]{43}$/.test(invitation)) {
+    const login = document.querySelector('form[action="/portal/login"]');
+    if (login) {
+        const field = document.createElement('input');
+        field.type = 'hidden'; field.name = 'invite'; field.value = invitation;
+        login.append(field);
+    }
+}
 const code = new URLSearchParams(window.location.hash.slice(1)).get("code");
 if (code && /^[0-9A-F]{8}$/.test(code)) {
     const input = document.querySelector("#code");

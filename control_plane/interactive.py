@@ -170,7 +170,7 @@ def record_runtime(db, device_id, value):
 
 
 def capabilities():
-    return {'launcher': {'version': 1, 'minimum_vibedash_version': '0.3.0', 'endpoint': '/v1/agent/launcher',
+    return {'household': {'endpoint': '/v1/agent/household', 'permissions': 'equal_parent_management', 'invite_ttl_seconds': 86400, 'single_use': True}, 'launcher': {'version': 1, 'minimum_vibedash_version': '0.3.0', 'endpoint': '/v1/agent/launcher',
             'startup': 'home', 'pin_digits': 6, 'pin_unlock': 'native tablet keypad',
             'configuration': 'Agent-managed with household authorization; never echo or invent a parent PIN.'}, 'managed_apps': {'version': 1, 'format': 'single_html', 'max_html_bytes': MAX_HTML_BYTES,
             'max_json_bytes': BODY_LIMIT, 'max_releases_per_device': RELEASE_LIMIT,

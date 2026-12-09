@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home
+    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household
 else:
     import agent_connect
     import media
@@ -29,6 +29,7 @@ else:
     import interactive
     import launcher
     import portal_home
+    import household
 
 token_hash = portal_auth.token_hash
 
@@ -147,6 +148,7 @@ def connect(path):
         media.initialize(db)
         interactive.initialize(db)
         launcher.initialize(db)
+        household.initialize(db)
     return db
 
 
@@ -313,6 +315,7 @@ def issue_agent_token(db, device_id):
 
 
 def revoke_agent_credentials(db, device_id):
+    db.execute("DELETE FROM agent_memberships WHERE token_hash IN (SELECT token_hash FROM agent_credentials WHERE device_id=?)",(device_id,))
     db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM assistant_connections WHERE device_id = ?", (device_id,))
 
@@ -332,6 +335,8 @@ def unpair_device(db, device_id):
     db.execute("DELETE FROM dashboard_releases WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM media_releases WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM deployments WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM household_invites WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM household_members WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_owners WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM devices WHERE id = ?", (device_id,))
 
@@ -346,7 +351,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
 
-    class Handler(launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
+    class Handler(household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
         app_origin = google_signin.origin.rstrip("/") if google_signin else None
         app_hash = staticmethod(token_hash)
         app_failure_label = staticmethod(lambda code: DEPLOYMENT_FAILURES.get(code, "The app could not open"))
@@ -508,6 +513,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.send_error(404)
 
         def do_POST(self):
+            if self.dispatch_household("POST"):
+                return
             if self.dispatch_launcher("POST"):
                 return
             if self.dispatch_apps("POST"):
@@ -572,6 +579,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.dispatch_household("GET"):
+                return
             if self.dispatch_launcher("GET"):
                 return
             if self.dispatch_apps("GET"):
@@ -610,7 +619,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.dashboard_preview()
                 return
             assets = {"/portal/pair.js": "text/javascript", "/portal/starters.js": "text/javascript",
-                      "/portal/home.css": "text/css", "/portal/overview.js": "text/javascript", "/portal/apps.js": "text/javascript"}
+                      "/portal/home.css": "text/css", "/portal/overview.js": "text/javascript", "/portal/household.js": "text/javascript", "/portal/apps.js": "text/javascript"}
             if route in assets and (google_signin or portal_password is not None):
                 body = (portal_files / route.rsplit("/", 1)[1]).read_bytes()
                 self.send_body(200, f"{assets[route]}; charset=utf-8", body)
@@ -1085,6 +1094,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     if connection is None:
                         raise ValueError("That setup link is no longer usable.")
                     agent_connect.approve(db, connection, identifier, code)
+                    db.execute("INSERT OR IGNORE INTO agent_memberships VALUES (?,?)", (connection.credential_hash,account.subject))
             except ValueError as error:
                 self.assistant_setup(account, identifier, str(error), status=400)
                 return
@@ -1099,6 +1109,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             pairing_code = form.get("code", "").strip().upper()
             if not re.fullmatch(r"[0-9A-F]{8}", pairing_code):
                 pairing_code = None
+            invitation = form.get("invite", "")
+            if re.fullmatch(r"[A-Za-z0-9_-]{43}", invitation):
+                pairing_code = "invite:" + invitation
             with closing(connect(path)) as db, db:
                 pending = portal_auth.start_signin(db, pairing_code, int(time.time()))
             if pending is None:
@@ -1139,7 +1152,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                            (now, token_hash(old_session) if old_session else None))
                 db.execute("INSERT INTO portal_sessions VALUES (?, ?, ?)",
                            (token_hash(session), subject, now + portal_auth.SESSION_SECONDS))
-            location = f"/portal#code={pairing_code}" if pairing_code else "/portal"
+            location = ("/portal/join#invite=" + pairing_code[7:] if pairing_code and pairing_code.startswith("invite:")
+                        else f"/portal#code={pairing_code}" if pairing_code else "/portal")
             self.redirect(location, portal_auth.cookie_header(portal_auth.SIGNIN_COOKIE, "", 0),
                           portal_auth.cookie_header(portal_auth.SESSION_COOKIE, session, portal_auth.SESSION_SECONDS))
 
@@ -1207,6 +1221,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             identifier = agent_connect.create(db, device_id, form.get("provider"), int(time.time()))
                         elif action == "grant":
                             agent_token = issue_agent_token(db, device_id)
+                            db.execute("INSERT INTO agent_memberships VALUES (?,?)", (token_hash(agent_token),account.subject))
                             message = f"Copy the agent token for {name} now. It is shown once: {agent_token}"
                         elif action == "revoke":
                             revoke_agent_credentials(db, device_id)

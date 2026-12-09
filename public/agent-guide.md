@@ -32,6 +32,16 @@ Assignments add or update a collection tile once the launcher is enabled. If a p
 
 Managed apps and media can reopen offline after a successful download. Home labels locally cached content; hosted pages need internet. Home disposes the active experience, so game authors must save progress at meaningful steps and restore it on opening. Do not promise that an animation or unsaved game resumes at the exact frame. Keep native Home available; do not replace it with an in-page launcher or expose PIN material to JavaScript.
 
+## Share a tablet with another parent
+
+Several adults can manage the same tablet from separate Google accounts. Pairing codes are still single-use initial setup codes. To add Mom, Dad, or another trusted adult, invite them into the existing tablet; do not unpair it or create a replacement device. Existing experiences, downloads, PIN settings, and pairing remain intact.
+
+Keep this agent-first. With the parent’s explicit approval of the recipient and **full tablet management access**, use `GET /v1/agent/household` to inspect membership, then `POST /v1/agent/household` with `action: "invite"`, `member_name` (such as `"Dad"`), and `confirm_full_access: true`. Return the private `invite_url` to the parent to share themselves; never email or message it to someone without explicit sending instructions. The new invitation replaces that parent’s previous pending invitation. It is single-use and expires in 24 hours. A household supports up to eight adults.
+
+The recipient opens the invitation, signs in with their own Google account, and explicitly selects **Join tablet with this account**. Opening a link or signing in alone does not grant access. Everyone has equal access to experiences, settings, parent PIN changes, assistants, invitations, and membership management. Do not offer child or read-only roles; those are not supported. The shared tablet PIN is independent of each parent’s Google account.
+
+Owners can manage invitations and parents under **Access & removal → Parents & household access** in the portal when needed. Removing a parent (or leaving) revokes that parent’s connected agent credentials and pending invitations, while retaining the tablet’s content and everyone else’s access. At least one parent must remain. **Unpair tablet** removes the tablet for everyone; explain that distinction before proposing it. If an agent credential cannot be attributed to a parent, use the owner portal fallback for inviting rather than guessing an identity.
+
 ## Ideas for a household screen
 
 ### Family pickup board · kitchen
