@@ -108,6 +108,9 @@ This route is available directly on the customer registry, which stores the medi
 
 ### Assign an existing HTTPS app
 
+For interactive apps, assign a standalone app release rather than an assistant sharing, preview, or editor page. Follow the [runtime compatibility checklist](public/agent-guide.md#check-runtime-compatibility-before-publishing). Check the actual Android WebView version, final URL/redirects, account requirements, scripts, assets, and touch behavior inside VibeDash. `active` verifies the outer page opened; report task verification separately. Updating the VibeDash APK does not update Android System WebView.
+
+
 The portal also offers manual tokens under **Device access**. For a bench registry, the following command prints the token once. Pass the token to the agent through a secret configuration value.
 
 ```sh
@@ -148,7 +151,18 @@ Rollback queues the previous HTTPS URL. The hosting provider must still serve th
 
 ## Physical tablet checks
 
-- Record the Android build and WebView version before testing.
+- Record the Android build and active WebView provider/version before testing (`adb shell dumpsys webviewupdate`). Update stale WebView through an official supported channel, then restart VibeDash and confirm the selected version. Development Chromium providers are for emulator testing, not household release guidance.
+- Test the exact standalone deployment URL in VibeDash; share wrappers can appear active while an inner app fails. Check console errors and a screenshot, then complete a real interaction. Do not use desktop-only success as Android validation.
 - Verify touch and readability in portrait and landscape. Leave VibeDash foregrounded and confirm that the display stays awake.
 - Restart the tablet and record whether VibeDash launches on its own. Reopen it manually if needed and check that it loads the saved assignment.
 - Remove and restore power while the tablet is charged. Record whether the tablet stays on or restarts and whether the assigned page is visible afterward.
+
+### Development emulator WebView maintenance
+
+The `VibeDashSmoke` Android 30 Google APIs image originally included Google WebView 91. A pilot Muse share page produced a JavaScript syntax error and an unstyled shell. For emulator testing, an official Chromium ARM64 development build was installed and selected as `com.android.webview` (161.0.8211.0, snapshot revision 1767180). This is a development snapshot, not a stable household update channel. The original Google provider remains installed.
+
+The APK came from `chrome-android/apks/SystemWebView.apk` in the official archive `https://storage.googleapis.com/chromium-browser-snapshots/Android_Arm64/1767180/chrome-android.zip`; its SHA-256 was `039f2fc30fbc62090d68ff60273318655491fba9a8444725d9e8dbf69473a792`. These details describe the tested build, not a recommendation to pin future deployments to it.
+
+After obtaining a suitable official development build, use `adb install -r <apk>`, `adb shell cmd webviewupdate set-webview-implementation com.android.webview`, restart VibeDash, and verify the active provider with `adb shell dumpsys webviewupdate`. To return to the retained Google provider, select `com.google.android.webview` and restart VibeDash. Do not clear app data or unpair the tablet as part of a provider update. On household devices, use official supported WebView/Chrome and OS update channels instead.
+
+The updated provider fixed the Muse shell styling but did not make its embedded game render. Test the app itself after every provider change; do not treat a successful provider switch as application verification.

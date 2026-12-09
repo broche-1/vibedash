@@ -7,3 +7,5 @@ Start from the [living portrait of Ted](https://vibedash-phi.vercel.app/demos/li
 - Follow the [agent guide’s ambient-screen guidance](https://vibedash-phi.vercel.app/agent-guide#make-an-ambient-screen-or-living-portrait) for approved references, preview, media formats, and verification. Use private media publishing for a still image or video loop; scripted interaction needs an HTTPS app.
 
 Follow the [VibeDash starter workflow](https://vibedash-phi.vercel.app/starter-briefs/publish.md). Confirm the frame and what will be replaced, obtain preview approval before publishing, and verify the assigned release is displayed.
+
+For interactive versions, follow the [runtime compatibility checks](https://vibedash-phi.vercel.app/agent-guide#check-runtime-compatibility-before-publishing): use a standalone app URL, check the target Android WebView, and verify rendering and interaction on the device. Assistant share/preview pages and deployment `active` status do not establish a working app.

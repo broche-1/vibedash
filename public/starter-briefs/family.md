@@ -8,3 +8,5 @@ Start from [the family dashboard Muse made](https://vibedash-phi.vercel.app/demo
 - Offer an initial preview with labeled sample data if the household hasn't connected its own calendar or meal plan. When data is connected, keep unnecessary names, locations, and private appointment details off the shared display.
 
 Follow the [VibeDash starter workflow](https://vibedash-phi.vercel.app/starter-briefs/publish.md) for preview, device selection, publishing, and verification.
+
+For interactive versions, follow the [runtime compatibility checks](https://vibedash-phi.vercel.app/agent-guide#check-runtime-compatibility-before-publishing): use a standalone app URL, check the target Android WebView, and verify rendering and interaction on the device. Assistant share/preview pages and deployment `active` status do not establish a working app.

@@ -4,7 +4,8 @@ const starters = {family: "Family Dashboard", fitness: "Fitness Dashboard", port
 function starterMessage(button) {
     const idea = button.dataset.idea;
     const tablet = button.closest("[data-tablet]").dataset.tablet;
-    return `Help me set up the ${starters[idea]} for my VibeDash tablet “${tablet}”. Read this starter brief for the design and publishing steps: ${briefOrigin}${idea}.md`;
+    return `Help me set up the ${starters[idea]} for my VibeDash tablet “${tablet}”. Read this starter brief for the design and publishing steps: ${briefOrigin}${idea}.md
+ For interactive apps, deploy a standalone HTTPS app, not an assistant share or preview page. Follow the guide’s runtime compatibility checks, verify the target Android WebView, and test the real task inside VibeDash; active status alone is not proof it works.`;
 }
 
 for (const button of document.querySelectorAll("[data-copy]")) {

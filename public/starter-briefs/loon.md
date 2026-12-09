@@ -8,3 +8,5 @@ Make a ski-lodge wall board that helps someone pick where to head first. The map
 - Show stale or unavailable data prominently, including when the mountain has paused reporting. Unknown is its own state. Use a clearly labeled example when a live feed can't be read. Check for a supported status feed first. If you can only read the public report, offer a scheduled snapshot using the same refresh rules as other dashboards. Verify the refresh mechanism before calling the view live.
 
 Follow the [VibeDash starter workflow](https://vibedash-phi.vercel.app/starter-briefs/publish.md) for preview, device selection, publishing, and verification.
+
+For interactive versions, follow the [runtime compatibility checks](https://vibedash-phi.vercel.app/agent-guide#check-runtime-compatibility-before-publishing): use a standalone app URL, check the target Android WebView, and verify rendering and interaction on the device. Assistant share/preview pages and deployment `active` status do not establish a working app.

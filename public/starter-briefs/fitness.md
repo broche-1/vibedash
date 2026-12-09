@@ -8,3 +8,5 @@ Make this feel like a well-designed training board someone looks forward to seei
 - Ask which health source the user can connect, what the tablet may display, and whether it is a shared space. Confirm access before claiming that Apple Health, a wearable, or another source is connected. Show a clearly labeled preview when the approved feed is unavailable. Do not ask for a full health archive to populate a few summary metrics.
 
 Follow the [VibeDash starter workflow](https://vibedash-phi.vercel.app/starter-briefs/publish.md) for preview, device selection, publishing, and verification.
+
+For interactive versions, follow the [runtime compatibility checks](https://vibedash-phi.vercel.app/agent-guide#check-runtime-compatibility-before-publishing): use a standalone app URL, check the target Android WebView, and verify rendering and interaction on the device. Assistant share/preview pages and deployment `active` status do not establish a working app.

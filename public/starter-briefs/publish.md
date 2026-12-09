@@ -2,6 +2,8 @@
 
 Use the existing connection for the tablet named in the household's message. Follow the [VibeDash agent guide](https://vibedash-phi.vercel.app/agent-guide) for access and verification. Do not ask the household to create tokens, upload HTML, or handle hosting. If there are two matching tablets or no connected credential, ask one short question to resolve it.
 
+Before building or publishing, follow the [runtime compatibility checks](https://vibedash-phi.vercel.app/agent-guide#check-runtime-compatibility-before-publishing). For interactive apps, use a standalone HTTPS release rather than an assistant share/preview/editor URL. Check the actual Android WebView version and verify the household task inside VibeDash; `active` only confirms the outer page opened. If standalone export or hosting is unavailable, report the blocker instead of assigning a wrapper.
+
 1. Show the household a concrete preview and say which tablet you would update. Ask before overwriting another dashboard or connecting a personal source. Ask only the questions that change the first version. Keep the last approved version and its choices when editing.
 2. Design for a wall or counter tablet. The primary answer should be readable from across the room. Favor large, high-contrast type, generous spacing, short labels, and purposeful color. Check the layout at phone width and on a landscape tablet. Do not convey a status only by color. Keep controls large enough to tap and put secondary details below the first screen.
 3. Use sample or empty states honestly. Label sample data, show when real data was updated, and flag missing or stale sources. Minimize the personal information shown on a shared screen. Keep credentials and raw personal data out of the HTML, links, and logs.

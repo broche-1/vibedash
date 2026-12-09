@@ -652,6 +652,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             "Tell the user the six-digit approval_code and ask them to enter it on the VibeDash setup screen. Wait for approval.",
                             f"Poll GET {self.path} with the same bearer credential, at most every 5 seconds. When status is connected, the same credential can use GET /v1/agent/device and the VibeDash deployment API on this origin.",
                             "Confirm you are connected before proposing a first dashboard. Ask the user what would help in this room and obtain approval before replacing a page.",
+                            "Read the agent guide before building or publishing. Interactive apps need standalone HTTPS app URLs, not assistant share or preview wrappers. Check the target Android WebView and verify the actual task inside VibeDash; active status only confirms the outer page opened.",
                         ],
                         "agent_guide": "https://vibedash-phi.vercel.app/agent-guide",
                     }
@@ -966,7 +967,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.starter_page(connection.device_name, f"{name} is connected", connection.provider)
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
-            prompt = "Please connect to my VibeDash screen using this setup link: " + share
+            prompt = ("Please connect to my VibeDash screen using this setup link: " + share
+                      + "\nRead the supplied agent guide before building or publishing. For interactive apps, use a standalone HTTPS app URL rather than an assistant share/preview page. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
             template = Template((portal_files / "connect.html").read_text(encoding="utf-8"))
             page = template.substitute(
                 title=f"Connect {escape(name)}", assistant=escape(name),

@@ -13,3 +13,5 @@ Read and follow the [family-game guidance in the agent guide](https://vibedash-p
 A family launcher and shared profiles are optional additions to build after one game works. Do not imply they are existing VibeDash features. Complex 3D, precise action controls, networked multiplayer, peripherals, and reliable offline startup need additional implementation and testing.
 
 Follow the [VibeDash starter workflow](https://vibedash-phi.vercel.app/starter-briefs/publish.md) for preview approval, target selection, publishing, and verification.
+
+For interactive versions, follow the [runtime compatibility checks](https://vibedash-phi.vercel.app/agent-guide#check-runtime-compatibility-before-publishing): use a standalone app URL, check the target Android WebView, and verify rendering and interaction on the device. Assistant share/preview pages and deployment `active` status do not establish a working app.
