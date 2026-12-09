@@ -28,7 +28,7 @@ class InteractiveTests(unittest.TestCase):
         self.other = self.cli('register', 'other').stdout.strip()
         self.other_agent = self.cli('grant-agent', 'other').stdout.strip()
         if runtime:
-            info = json.dumps({'android_sdk': 30, 'webview_version': '161.0.8211.0', 'managed_apps_v1': True})
+            info = json.dumps({'android_sdk': 30, 'webview_version': '161.0.8211.0', 'managed_apps_v1': True, 'vibedash_version': '0.2.1'})
             self.http('GET', '/v1/device/assignment', f'Bearer {self.tablet}', extra=f'X-VibeDash-Runtime: {info}\r\n')
         self.identifier = 'a' * 32
         self.payload = {'id': self.identifier, 'title': 'Breakfast', 'html': HTML}
@@ -74,10 +74,15 @@ class InteractiveTests(unittest.TestCase):
         self.upload()
         self.assertEqual(self.assign()[0], 400)
         with closing(registry.connect(self.db)) as db, db:
-            interactive.record_runtime(db,'kitchen',json.dumps({'android_sdk':30,'webview_version':'91.0','managed_apps_v1':True}))
+            interactive.record_runtime(db,'kitchen',json.dumps({'android_sdk':30,'webview_version':'91.0','managed_apps_v1':True, 'vibedash_version':'0.2.1'}))
         self.assertEqual(self.assign()[0], 400)
         with closing(registry.connect(self.db)) as db, db:
-            interactive.record_runtime(db,'kitchen',json.dumps({'android_sdk':30,'webview_version':'161.0','managed_apps_v1':True}))
+            interactive.record_runtime(db,'kitchen',json.dumps({'android_sdk':30,'webview_version':'161.0','managed_apps_v1':True, 'vibedash_version':'0.2.1'}))
+        with closing(registry.connect(self.db)) as db, db:
+            interactive.record_runtime(db,'kitchen',json.dumps({'android_sdk':30,'webview_version':'161.0','managed_apps_v1':True,'vibedash_version':'0.2.0'}))
+        self.assertEqual(self.assign()[0], 400)
+        with closing(registry.connect(self.db)) as db, db:
+            interactive.record_runtime(db,'kitchen',json.dumps({'android_sdk':30,'webview_version':'161.0','managed_apps_v1':True,'vibedash_version':'0.2.1'}))
         self.assertEqual(self.assign(current='f'*32)[0], 400)
         self.assertEqual(self.assign()[0], 202)
         self.assertEqual(self.assign()[0], 202)

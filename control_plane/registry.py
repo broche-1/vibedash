@@ -364,6 +364,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             target = interactive.runtime(db, device_id)
             if not target or not target.get("managed_apps_v1"):
                 raise ValueError("Update and open VibeDash on the tablet before assigning managed apps.")
+            app_version = target.get("vibedash_version", "")
+            if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", app_version) or tuple(map(int, app_version.split("."))) < (0, 2, 1):
+                raise ValueError("Update and open VibeDash 0.2.1 or newer; earlier builds cannot download streamed app packages reliably.")
             version = target.get("webview_version", "").split(".")[0]
             if not version.isdigit() or int(version) < interactive.MIN_WEBVIEW_MAJOR:
                 raise ValueError("Update Android System WebView to version 120 or newer.")

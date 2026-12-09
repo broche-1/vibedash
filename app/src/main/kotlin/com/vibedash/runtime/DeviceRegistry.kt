@@ -9,7 +9,6 @@ import java.net.URI
 import java.security.MessageDigest
 import java.security.SecureRandom
 import javax.net.ssl.HttpsURLConnection
-import java.util.concurrent.CancellationException
 
 internal class DeviceRegistry private constructor(
     private val base: URI,
@@ -73,21 +72,9 @@ internal class DeviceRegistry private constructor(
             connection.setRequestProperty("Accept-Encoding", "identity")
             connection.setRequestProperty("Authorization", "Bearer $token")
             check(connection.responseCode == 200)
-            val size = connection.contentLengthLong
-            check(size in 1..(8L * ManagedAppView.MAX_HTML_BYTES))
-            var total = 0L
             connection.inputStream.use { source -> temporary.outputStream().use { output ->
-                val buffer = ByteArray(64 * 1024)
-                while (true) {
-                    if (Thread.currentThread().isInterrupted) throw CancellationException()
-                    val count = source.read(buffer)
-                    if (count < 0) break
-                    total += count
-                    check(total <= size)
-                    output.write(buffer, 0, count)
-                }
+                BoundedDownload.copy(source, output, connection.contentLengthLong, 8L * ManagedAppView.MAX_HTML_BYTES)
             } }
-            check(total == size)
             ManagedAppView.read(temporary, id)
             check(temporary.renameTo(target))
             return ManagedAppView.read(target, id)
@@ -113,23 +100,10 @@ internal class DeviceRegistry private constructor(
             connection.setRequestProperty("Accept-Encoding", "identity")
             connection.setRequestProperty("Authorization", "Bearer $token")
             check(connection.responseCode == 200)
-            val size = connection.contentLengthLong
-            check(size in 1..MEDIA_LIMIT)
-            var total = 0L
-            connection.inputStream.use { source ->
-                temporary.outputStream().use { output ->
-                    val buffer = ByteArray(64 * 1024)
-                    while (true) {
-                        if (Thread.currentThread().isInterrupted) throw CancellationException()
-                        val count = source.read(buffer)
-                        if (count < 0) break
-                        total += count
-                        check(total <= size)
-                        output.write(buffer, 0, count)
-                    }
-                }
-            }
-            check(total == size && temporary.renameTo(target))
+            connection.inputStream.use { source -> temporary.outputStream().use { output ->
+                BoundedDownload.copy(source, output, connection.contentLengthLong, MEDIA_LIMIT)
+            } }
+            check(temporary.renameTo(target))
             return target
         } finally {
             connection.disconnect()

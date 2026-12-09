@@ -174,7 +174,7 @@ def capabilities():
             'device_storage_bytes': DEVICE_QUOTA, 'registry_html_storage_bytes': REGISTRY_QUOTA,
             'max_lifetime_releases': LIFETIME_RELEASE_LIMIT, 'network': 'none', 'inline_scripts': True,
             'storage': 'local_per_app_on_tablet', 'offline': 'after_verified_download',
-            'minimum_webview_major': MIN_WEBVIEW_MAJOR,
+            'minimum_webview_major': MIN_WEBVIEW_MAJOR, 'minimum_vibedash_version': '0.2.1',
             'upload': 'POST /v1/agent/apps', 'list': 'GET /v1/agent/apps',
             'assign': 'POST /v1/agent/apps/{release_id}/assign',
             'preview': 'Sign in to preview_url; upload does not assign or replace the screen.',

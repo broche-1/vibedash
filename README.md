@@ -108,7 +108,7 @@ This route is available directly on the customer registry, which stores the medi
 
 ### Publish a managed interactive app
 
-VibeDash can host a self-contained interactive app without a separate hosting account. This route requires the updated Android runtime reporting `managed_apps_v1` and WebView 120+. It does not change the static HTML publisher or allow scripts on the portal origin.
+VibeDash can host a self-contained interactive app without a separate hosting account. This route requires VibeDash 0.2.1 or newer reporting `managed_apps_v1`, and WebView 120+. Version 0.2.1 fixes downloads behind proxies that stream without Content-Length. It does not change the static HTML publisher or allow scripts on the portal origin.
 
 1. `GET /v1/agent/capabilities` with the connected agent bearer credential to discover limits and the latest reported Android/WebView version.
 2. `POST /v1/agent/apps` with JSON `{ "id": "<release-id>", "app_id": "<stable-app-id>", "title": "Breakfast", "html": "<!doctype html>..." }`. IDs are 32 lowercase hex characters; `app_id` defaults to `id` for a new app. HTML is limited to 1 MiB UTF-8; JSON to 2 MiB. Include an explicit body, inline classic JavaScript/CSS, and data-URL assets. No network, external dependencies, modules, frames, forms, workers, downloads, or navigation. Reuse `app_id` across versions to preserve local saves.

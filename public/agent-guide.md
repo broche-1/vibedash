@@ -115,7 +115,7 @@ On updated tablets, VibeDash provides **Refresh** and optional foreground **Auto
 
 ## Publish a managed interactive app
 
-Use this route for small self-contained games, interactive boards, and tools. No external hosting account is required. It requires the updated VibeDash Android app and WebView 120 or newer. Existing static publishing and media publishing remain unchanged.
+Use this route for small self-contained games, interactive boards, and tools. No external hosting account is required. It requires VibeDash 0.2.1 or newer and WebView 120 or newer. Version 0.2.1 accepts bounded streamed downloads even when a production proxy omits Content-Length; older builds should be updated, not worked around by changing the game. Existing static publishing and media publishing remain unchanged.
 
 1. With the connected agent bearer credential, call `GET /v1/agent/capabilities` on the registry. Read the limits and the tablet's latest reported runtime (`managed_apps_v1`, Android SDK, and WebView version). An unknown or unsupported runtime is a reason to update/open the tablet app, not to assign a share wrapper.
 2. Build one complete HTML file with an explicit `body`, inline classic JavaScript and CSS, and embedded data-URL images, fonts, and audio. Use system fonts when possible. Maximum HTML is 1 MiB of UTF-8; maximum upload JSON is 2 MiB. Network calls, external/relative assets, imports/modules, frames, forms, workers, navigation, permissions, and downloads are not supported. Keep secrets out of the file. Web Audio initiated by a tap and DOM/localStorage interactions are supported; test them on the tablet.
