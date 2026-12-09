@@ -49,7 +49,7 @@ button, .button { min-height: 2.75rem; border: 1px solid #205943; background: #2
 .preview-window iframe { position: absolute; inset: 0; width: 250%; height: 250%; transform: scale(.4); transform-origin: top left; border: 0; pointer-events: none; background: white; }
 figcaption { color: #52665d; font-size: .875rem; }
 .ideas { display: grid; gap: .8rem; }
-.starter-grid { display: grid; gap: .8rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.starter-grid { display: grid; gap: .8rem; grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .starter { display: grid; grid-template-rows: auto 1fr; border: 1px solid #d7e0d5; border-radius: .85rem; background: white; overflow: hidden; }
 .starter-body { display: flex; flex-direction: column; align-items: start; gap: .55rem; padding: .9rem; }
 .starter-body p, .send-instruction { color: #52665d; }
@@ -76,3 +76,11 @@ dialog::backdrop { background: #142b2477; }
 .starter-screen { margin-top: 1rem; }
 .send-instruction .button { display: inline-block; margin-left: .35rem; }
 .preview-window > img, .preview-window > video { display: block; width: 100%; height: 100%; object-fit: contain; background: #172f27; }
+
+.starter-visual { display: block; aspect-ratio: 16 / 10; background: #172f27; }
+.starter-visual img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.starter-body .starter-category { font-size: .7rem; letter-spacing: .08em; text-transform: uppercase; color: #644b6b; }
+.starter-headline { font-weight: 650; }
+.starter-prompts { border-left: 2px solid #d7e0d5; padding-left: .8rem; }
+.starter-prompts p { font-size: .75rem; font-weight: 650; }
+.starter-prompts blockquote { margin: .3rem 0 1rem; font-size: .9rem; }

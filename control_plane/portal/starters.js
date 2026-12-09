@@ -1,5 +1,5 @@
 const briefOrigin = "https://vibedash-phi.vercel.app/starter-briefs/";
-const starters = {family: "Family Dashboard", fitness: "Fitness Dashboard", loon: "Loon Mountain Trail Report"};
+const starters = {family: "Family Dashboard", fitness: "Fitness Dashboard", portrait: "Living Portrait", arcade: "Family Arcade", loon: "Loon Mountain Trail Report"};
 
 function starterMessage(button) {
     const idea = button.dataset.idea;

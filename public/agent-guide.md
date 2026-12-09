@@ -2,7 +2,7 @@
 
 Help the household choose one moment when a screen in the room would save someone a question, a search, or a forgotten task. Build the smallest dashboard that makes that moment easier. Handle the technical work yourself.
 
-## Seven ideas for a household screen
+## Ideas for a household screen
 
 ### Family pickup board · kitchen
 
@@ -32,6 +32,10 @@ Help the household choose one moment when a screen in the room would save someon
 
 Turn an approved reference photo into an original full-screen painting with subtle motion. Let the household approve the preview, then publish it as a silent loop. See the original photo and Muse’s finished [living portrait of Ted](https://vibedash-phi.vercel.app/demos/living-portrait.html).
 
+### Family arcade · kitchen counter
+
+“Can we make a game just for our kids?” Help a parent invent short, personal touch games: feed a dinosaur by matching shapes, match family-photo cards, or program a robot to deliver breakfast. Start with one complete game and a one-to-five-minute round. See the [playable Dinosaur Breakfast example](/demos/family-arcade.html) and the game guidance below.
+
 ## From a request to a working frame
 
 Use the instructions below whenever someone asks you to build or change a VibeDash dashboard.
@@ -51,6 +55,53 @@ Treat an ambient screen as an experience in the room. If the request could mean 
 1. **Start with the picture.** If the subject is a real person or pet, use an approved reference image. When you have image generation or image editing, make a finished original painting from that reference before animating it. Preserve distinctive features. If those tools are unavailable, offer to work with a supplied painting or a rights-cleared image. Be honest about the visual quality you can deliver. Work from broad artistic qualities instead of recreating a specific film asset.
 2. **Make idle moments feel alive.** For a pet portrait, try patient stillness, an occasional blink or glance, a little breathing, and light shifting in the room. Let the artwork fill the screen. Keep captions, widgets, instructions, and menus out of the artwork unless requested. Preview a loop on a tablet-sized landscape display and check for awkward crops, obvious loop seams, or motion that becomes distracting. Honor reduced motion where practical.
 3. **Choose a delivery route for the asset.** For a still portrait or muted video loop, use VibeDash’s private media publishing route, `PUT /v1/agent/media/{id}`, on the registry from your assistant connection. Send the file itself with its MIME type and content length. JPEG, PNG, WebP, and MP4 are accepted up to 24 MiB. Use a short H.264 MP4 for video. Preview first, obtain approval before uploading, and verify the deployment ID on the tablet. Use managed HTML for lightweight embedded art with CSS motion, or a standalone HTTPS app for scripted interaction. Keep camera and microphone access out of an ambient screen unless the household explicitly asks for those capabilities and the runtime supports them.
+
+## Build personal games for a family frame
+
+A technically skilled parent can work with an agent to invent, play-test, and refine games for young children. Aim for a delightful small game that fits the counter and the morning routine. Personal characters, family jokes, and adjustable challenges are often more valuable here than complex graphics.
+
+### Choose a game that fits the players
+
+Ask for the children's ages, reading ability, interests, and any accessibility needs; whether they will take turns; and the target tablet's size, orientation, and placement. Establish the desired round length and whether sound and offline play are needed. Start with one game, a small set of assets, and a complete start–play–finish loop. Let the parent react to a playable preview before expanding it.
+
+Good candidates include:
+
+- **Dinosaur Breakfast (roughly ages 3–5):** tap food matching a shape, color, or quantity. Use pictures and optional spoken cues; customize dinosaurs, names, and difficulty.
+- **Family Memory Match (3–7):** flip a small set of oversized cards featuring approved family photos, pets, or drawings. Offer solo play and cooperative turn-taking. Keep card counts low enough for easy touch targets.
+- **Build a Silly Creature (3–7):** combine illustrated heads, bodies, feet, and accessories, then animate the result. Start with curated parts; generating art during play adds latency, cost, and inconsistent results.
+- **Kitchen Counter Rally (4–8):** an automatically moving 2D car with three large lane buttons and a short finish line. Tune speed and obstacle density; avoid requiring precise steering or complex physics.
+- **Robot Delivery Lab (5–8):** arrange arrow commands to guide a robot through a grid. Validate every puzzle has a solution and offer undo, reset, and a visual hint.
+- **Five-Minute Family Quest (mixed ages):** take turns solving picture, counting, and memory challenges to rescue a familiar character. Give each player an appropriate challenge. Prefer authored or validated challenges to unbounded live AI storytelling.
+
+These ages are starting points, not developmental guarantees. Watch how the actual children play and adjust. Other strong candidates are tap-to-discover scenes, simple drawing toys, sorting, rhythm-free music toys, and short cooperative puzzles. Complex 3D, precision platforming, competitive network play, and games designed around controllers are larger projects requiring separate validation.
+
+### Design for small hands and short mornings
+
+- Use large, well-spaced controls (at least 48 CSS pixels as a starting point, usually larger for preschoolers). Test physical size on the actual tablet. Favor taps and forgiving swipes; avoid tiny targets, hover, long presses, rapid repeated taps, or required two-handed gestures. Offer a tap alternative to dragging.
+- Make the next action obvious through pictures, short text, and a demonstration. Do not require reading for preschool play. Pair color with shapes or labels, provide clear contrast, and keep instructions usable without sound. Support reduced motion and avoid flashing effects.
+- Give immediate, gentle feedback. Allow retries without punishment, prevent repeated taps from counting the same action twice, and adjust difficulty in small steps. Keep core controls in stable positions even when answer choices change.
+- Include an obvious Start, Home, pause/resume, and restart flow. Finish rounds in one to five minutes with a satisfying stopping point. Avoid endless loops, streak pressure, ads, purchases, or rewards that make leaving for school harder. Let the parent choose round length.
+- Design for a screen that stays on its stand. Check reach, viewing angle, glare, orientation, and stability during touch; avoid gameplay that requires lifting, tilting, or shaking the device. Taking turns is the simplest shared-screen mode. Simultaneous play needs room and multi-touch testing.
+- Begin audio from an explicit “Tap to play” action; verify it on Android. Provide mute and parent volume guidance. Optional speech or family voice clips should supplement visual instructions. Do not assume microphone, camera, gamepad, or phone-controller support.
+- Use approved photos and recordings only. Keep child profiles minimal, with optional local nicknames or avatars. Keep credentials on the server. Avoid collecting children's data or connecting external AI services unless the parent deliberately chooses the feature and understands what is sent.
+
+### Make play reliable on the current runtime
+
+Build a responsive HTML/JavaScript app and host a versioned HTTPS release. Deploy its final URL through `POST /v1/agent/deployments` using the approval and verification steps above. Managed HTML from `POST /v1/agent/publish` blocks scripts and cannot run games; private image/video publishing is for media, not interactive gameplay.
+
+- Start with lightweight 2D rendering and small, preloaded assets. Show a useful loading or retry state; handle failed images and sound. Measure responsiveness, memory, and animation on the intended tablet before promising a frame rate or sophisticated effects.
+- Disable VibeDash's optional foreground Auto-refresh for the game. Page reloads and new assignments can interrupt play. Save at round boundaries and on meaningful actions, restore safely after reload, and pause timers when the page is hidden. Prefer time-based animation to assuming a fixed frame rate.
+- Local browser storage can hold settings and scores, but clearing app data can erase them. Handle unavailable storage without breaking play. Backups, cross-device progress, and durable shared profiles require additional backend work. Do not claim a save succeeded until it has.
+- Do not promise offline startup from ordinary browser caching. The current runtime can preserve an already visible page during some failures, but the hosted URL must remain reachable to reload it. If offline play is required, implement and test an appropriate caching/delivery approach on the actual runtime, including cold startup and missing assets.
+- A family launcher with big game tiles, a persistent Home control, child avatars, and parent settings is a useful next step after one game works. It is app functionality to build, not an existing VibeDash arcade feature. A parent gate can reduce accidental settings changes; it is not authentication.
+
+### Verify the game, then iterate
+
+Test a complete round, incorrect answers, repeated taps, pause/resume, restart, orientation changes, reload recovery, mute, and connection loss. Confirm that generated puzzles are solvable and difficulty matches the player. Check that the round really ends and returning Home is easy. Test local saves and storage failure if the game uses them.
+
+Preview at tablet dimensions, then deploy the approved version to the intended frame. The deployment becoming `active` confirms the outer page opened, not that the game works. Verify touch, audio, performance, and any saves on the physical tablet; if you cannot operate it, ask the parent for a brief play check and state what remains unverified. Retain the last working release for recovery under the existing rollback workflow.
+
+Explain that a polished small 2D game is a reasonable target, while commercial-quality animation, level balance, complex physics, real-time multiplayer, peripherals, and reliable offline operation take additional implementation and testing. Iterate from observed play: “Make the buttons bigger,” “Give his sister counting challenges,” or “End after three dinosaurs.”
 
 ## Keep dashboard data fresh
 
