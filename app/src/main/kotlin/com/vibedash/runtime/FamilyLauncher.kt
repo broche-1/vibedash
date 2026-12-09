@@ -4,6 +4,9 @@ import android.app.Activity
 import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
+import android.graphics.Bitmap
+import com.google.zxing.BarcodeFormat
+import com.google.zxing.qrcode.QRCodeWriter
 import android.security.keystore.KeyGenParameterSpec
 import android.security.keystore.KeyProperties
 import android.view.Gravity
@@ -87,12 +90,34 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(32,24,32,24)
-            addView(TextView(activity).apply { text = "Make yourself at home"; textSize = 30f; setTextColor(Color.rgb(25,47,41)); isAccessibilityHeading = true })
-            addView(TextView(activity).apply { text = "Choose something to play, explore, or enjoy."; textSize = 18f; setTextColor(Color.DKGRAY) })
+            val device = DeviceRegistry.fromConfiguration(activity)
+            addView(LinearLayout(activity).apply {
+                gravity = Gravity.TOP
+                addView(LinearLayout(activity).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(TextView(activity).apply { text = "Make yourself at home"; textSize = 30f; setTextColor(Color.rgb(25,47,41)); isAccessibilityHeading = true })
+                    addView(TextView(activity).apply { text = "Choose something to play, explore, or enjoy."; textSize = 18f; setTextColor(Color.DKGRAY) })
+                }, LinearLayout.LayoutParams(0,-2,1f))
+                if (device != null) {
+                    val size = dp(104)
+                    addView(LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
+                        addView(ImageView(activity).apply {
+                            setImageBitmap(portalCode(device.portalLink(),size))
+                            contentDescription = "Scan to open the portal on your phone. Tap to enlarge QR code."
+                            isFocusable = true
+                            setOnClickListener { showPortalCode(device.portalLink()) }
+                        }, LinearLayout.LayoutParams(size,size))
+                        addView(TextView(activity).apply {
+                            text = "Scan for portal"; textSize = 12f; gravity = Gravity.CENTER
+                            setTextColor(Color.rgb(25,47,41))
+                        })
+                    }, LinearLayout.LayoutParams(-2,-2).apply { marginStart = dp(20) })
+                }
+            })
             val visible = items.filter { !it.getBoolean("hidden") }
             if (visible.isEmpty()) addView(TextView(activity).apply { text = "Ask your agent to add an experience to Home."; textSize = 20f; setTextColor(Color.DKGRAY) })
             visible.forEach { item ->
-                val device = DeviceRegistry.fromConfiguration(activity)
                 val url = DeviceRegistry.parseAppUrl(item.getString("url"))!!
                 val app = device?.appReleaseId(url)
                 val media = device?.mediaFileName(url)
@@ -109,6 +134,36 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
             }
         })
     }
+    private fun dp(value: Int): Int = (value * activity.resources.displayMetrics.density).toInt()
+
+    private fun portalCode(url: String, size: Int): Bitmap {
+        // Public portal URL only. No device credential, pairing code, or PIN in the QR.
+        val code = QRCodeWriter().encode(url, BarcodeFormat.QR_CODE, size, size)
+        val pixels = IntArray(code.width * code.height) { index ->
+            if (code[index % code.width, index / code.width]) Color.BLACK else Color.WHITE
+        }
+        return Bitmap.createBitmap(pixels, code.width, code.height, Bitmap.Config.ARGB_8888)
+    }
+
+    private fun showPortalCode(url: String) {
+        dismiss()
+        val size = dp(256)
+        val content = LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER
+            setPadding(dp(20),dp(16),dp(20),dp(16))
+            addView(ImageView(activity).apply {
+                setImageBitmap(portalCode(url,size))
+                contentDescription = "Portal QR code"
+            }, LinearLayout.LayoutParams(size,size))
+            addView(TextView(activity).apply {
+                text = "Scan with your phone’s camera to open your VibeDash portal."
+                textSize = 16f; gravity = Gravity.CENTER
+            })
+        }
+        dialog = AlertDialog.Builder(activity).setTitle("Open portal on your phone")
+            .setView(content).setNegativeButton(android.R.string.cancel,null).show()
+    }
+
     private fun unlock(item: JSONObject, open: (JSONObject) -> Unit) {
         dismiss()
         val revision = manifest?.getInt("revision") ?: return

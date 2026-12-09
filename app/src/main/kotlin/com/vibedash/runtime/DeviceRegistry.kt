@@ -29,6 +29,8 @@ internal class DeviceRegistry private constructor(
 
     private class UnpairedDevice : IllegalStateException()
 
+    fun portalLink(): String = base.resolve("/portal").toString()
+
     fun pairingLink(code: String): String =
         base.resolve("/portal#code=$code").toString()
 
