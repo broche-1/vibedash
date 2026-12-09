@@ -545,6 +545,18 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 body = (portal_files / route.rsplit("/", 1)[1]).read_bytes()
                 self.send_body(200, f"{assets[route]}; charset=utf-8", body)
                 return
+            starter_images = {
+                "/portal/starter-images/family.webp": ("showcase/family-screen.webp", "image/webp"),
+                "/portal/starter-images/portrait.jpg": ("demos/ted/poster.jpg", "image/jpeg"),
+                "/portal/starter-images/loon.webp": ("showcase/loon-screen.webp", "image/webp"),
+                "/portal/starter-images/fitness.webp": ("showcase/fitness-screen.webp", "image/webp"),
+                "/portal/starter-images/arcade.svg": ("showcase/arcade-screen.svg", "image/svg+xml"),
+            }
+            if route in starter_images and (google_signin or portal_password is not None):
+                asset, content_type = starter_images[route]
+                body = (portal_files.parent.parent / "public" / asset).read_bytes()
+                self.send_body(200, content_type, body)
+                return
             if route == "/portal":
                 account = self.portal_account()
                 if account is not None:

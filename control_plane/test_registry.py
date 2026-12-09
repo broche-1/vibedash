@@ -250,6 +250,22 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(status, 200)
         self.assertIn(b"<h1>Dashboard ideas</h1>", ideas)
         self.assertIn(b"Open Muse", ideas)
+        for choice in (b"Living Portrait", b"Family Arcade"):
+            self.assertIn(b"<h3>" + choice + b"</h3>", ideas)
+        self.assertNotIn(b'src="https://vibedash-phi.vercel.app/', ideas)
+        for filename, mime, magic in (
+                ("family.webp", b"image/webp", b"RIFF"),
+                ("portrait.jpg", b"image/jpeg", b"\xff\xd8"),
+                ("loon.webp", b"image/webp", b"RIFF"),
+                ("fitness.webp", b"image/webp", b"RIFF"),
+                ("arcade.svg", b"image/svg+xml", b"<svg")):
+            asset_path = "/portal/starter-images/" + filename
+            self.assertIn(('src="' + asset_path + '"').encode(), ideas)
+            status, headers, body = self.http("GET", asset_path)
+            self.assertEqual(status, 200)
+            self.assertIn(b"Content-Type: " + mime, headers)
+            self.assertTrue(body.startswith(magic))
+        self.assertEqual(self.http("GET", "/portal/starter-images/unknown.jpg")[0], 404)
         home = self.http("GET", "/portal", cookie=cookie)[2]
         self.assertIn(b"Choose your first dashboard", home)
         self.assertIn(b'id="pairing" hidden', home)

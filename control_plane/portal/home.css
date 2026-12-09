@@ -84,3 +84,7 @@ dialog::backdrop { background: #142b2477; }
 .starter-prompts { border-left: 2px solid #d7e0d5; padding-left: .8rem; }
 .starter-prompts p { font-size: .75rem; font-weight: 650; }
 .starter-prompts blockquote { margin: .3rem 0 1rem; font-size: .9rem; }
+
+.starter, .starter-body, .starter-prompts { min-width: 0; }
+.starter-body { overflow-wrap: anywhere; }
+.starter-visual img { object-fit: contain; color: #fff; }
