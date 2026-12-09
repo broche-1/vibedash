@@ -161,9 +161,9 @@ class RegistryPairingTest(unittest.TestCase):
         assign["url"] = "https://example.com/new"
         status, _, html = self.http("POST", "/portal/assign", auth, assign)
         self.assertEqual(status, 200)
-        self.assertIn(b"Tablet: Online", html)
-        self.assertIn(b"Last reported on screen: <code>https://example.com/calendar</code>", html)
-        self.assertIn(b"Restore previous page", html)
+        self.assertIn(b"Connection: Online", html)
+        self.assertIn(b"Last reported source: <code>https://example.com/calendar</code>", html)
+        self.assertIn(b"Restore this version", html)
         rollback_form = html.split(b'action="/portal/rollback"', 1)[1].split(b'</form>', 1)[0]
         rollback_id = re.search(rb'name="id" value="([^"]+)"', rollback_form).group(1).decode()
         data = {"csrf": csrf, "device": device, "id": rollback_id,
@@ -267,7 +267,8 @@ class RegistryPairingTest(unittest.TestCase):
             self.assertTrue(body.startswith(magic))
         self.assertEqual(self.http("GET", "/portal/starter-images/unknown.jpg")[0], 404)
         home = self.http("GET", "/portal", cookie=cookie)[2]
-        self.assertIn(b"Choose your first dashboard", home)
+        self.assertIn(b"Ready for your first experience", home)
+        self.assertNotIn(b"starter-grid", home)
         self.assertIn(b'id="pairing" hidden', home)
         self.assertIn(b'<a href="/portal?add=1">Add a tablet</a>', home)
         adding = self.http("GET", "/portal?add=1", cookie=cookie)[2]
@@ -340,7 +341,7 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertIn(b"frame-ancestors 'self'", headers)
         home = self.http("GET", "/portal", cookie=owner_cookie)[2]
         self.assertIn(b"<iframe sandbox", home)
-        self.assertIn(b"On screen", home)
+        self.assertIn(b"Showing Household dashboard", home)
 
         report = {"id": identifier, "status": "failed", "failure_reason": "dashboard_empty"}
         self.assertEqual(self.http("POST", "/v1/device/report", f"Bearer {tablet}", data=report)[0], 200)

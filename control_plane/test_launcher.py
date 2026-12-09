@@ -86,3 +86,48 @@ class LauncherTests(unittest.TestCase):
                 registry.assign_device(db,'kitchen','https://example.com/overflow','f'*32)
             self.assertEqual(registry.deployment(db,'kitchen'),before)
             self.assertIsNone(registry.deployment(db,'kitchen','f'*32))
+
+    def test_portal_home_is_not_first_time_setup(self):
+        self.configure(); self.change('enable')
+        cookie,_=self.owner()
+        self.http('GET','/v1/device/assignment',f'Bearer {self.tablet}',displayed='none')
+        status,_,body=self.http('GET','/portal',cookie=cookie)
+        self.assertEqual(status,200)
+        self.assertIn(b'On Home',body)
+        self.assertIn(b'Breakfast',body)
+        self.assertIn(b'Ask your assistant for a change',body)
+        self.assertNotIn(b'Choose your first dashboard',body)
+        self.assertNotIn(b'class="starter-grid"',body)
+        # The manual website form must not offer a private managed app URL.
+        form=body.split(b'action="/portal/assign"',1)[1].split(b'</form>',1)[0]
+        self.assertIn(b'name="url" value=""',form)
+        self.assertNotIn(b'/v1/device/apps/',form)
+        self.change('set_pin',pin='617392',pin_confirm='617392')
+        tile=self.request('GET','/v1/agent/launcher',self.agent)[1]['items'][0]['id']
+        self.change('edit',item_id=tile,requires_pin=True)
+        body=self.http('GET','/portal',cookie=cookie)[2]
+        self.assertIn(b'Parent PIN',body)
+        self.assertNotIn(b'617392',body)
+        self.assertNotIn(b'pin_verifier',body)
+
+    def test_portal_failed_update_keeps_current_experience_clear(self):
+        self.configure(); self.change('enable'); cookie,_=self.owner()
+        with closing(registry.connect(self.db)) as db,db:
+            registry.record_heartbeat(db,'kitchen','b'*32,__import__('time').time())
+            registry.assign_device(db,'kitchen','https://example.com/new','e'*32)
+            db.execute('UPDATE deployments SET status="failed" WHERE device_id="kitchen" AND id=?',('e'*32,))
+        body=self.http('GET','/portal',cookie=cookie)[2]
+        self.assertIn(b'Showing Breakfast',body)
+        self.assertIn('The latest update couldn’t open'.encode(),body)
+        self.assertIn(b'still showing the previous experience',body)
+        self.assertNotIn(b'Choose your first dashboard',body)
+
+    def test_portal_does_not_offer_wrapper_recovery(self):
+        self.configure(); cookie,_=self.owner()
+        with closing(registry.connect(self.db)) as db,db:
+            registry.assign_device(db,'kitchen','https://muse.ai/s/old-game','e'*32)
+            db.execute('UPDATE deployments SET status="active" WHERE device_id="kitchen" AND id=?',('e'*32,))
+            registry.assign_device(db,'kitchen','https://example.com/new','f'*32)
+        body=self.http('GET','/portal',cookie=cookie)[2]
+        self.assertIn(b'older version is an assistant share page',body)
+        self.assertNotIn(b'action="/portal/rollback"',body)

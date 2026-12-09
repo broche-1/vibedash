@@ -21,13 +21,14 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth, interactive, launcher
+    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home
 else:
     import agent_connect
     import media
     import portal_auth
     import interactive
     import launcher
+    import portal_home
 
 token_hash = portal_auth.token_hash
 
@@ -609,7 +610,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.dashboard_preview()
                 return
             assets = {"/portal/pair.js": "text/javascript", "/portal/starters.js": "text/javascript",
-                      "/portal/home.css": "text/css", "/portal/apps.js": "text/javascript"}
+                      "/portal/home.css": "text/css", "/portal/overview.js": "text/javascript", "/portal/apps.js": "text/javascript"}
             if route in assets and (google_signin or portal_password is not None):
                 body = (portal_files / route.rsplit("/", 1)[1]).read_bytes()
                 self.send_body(200, f"{assets[route]}; charset=utf-8", body)
@@ -1244,130 +1245,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                            for device_id, url, name in devices]
             if next_device:
                 devices.sort(key=lambda device: device[0] != next_device)
-            cards = []
-            for index, (device_id, url, name, current, previous, health, pending_link, has_agent, provider) in enumerate(devices):
-                device = escape(device_id)
-                if current:
-                    status_label = current["status"].capitalize()
-                    reason = DEPLOYMENT_FAILURES.get(current.get("failure_reason"))
-                    if reason:
-                        status_label += f" · {reason}"
-                else:
-                    status_label = "Status unavailable" if url else "No page assigned"
-                device_fields = (f'<input type="hidden" name="csrf" value="{csrf}">'
-                                 f'<input type="hidden" name="device" value="{device}">')
-                last_seen = (f' · Last check-in <time datetime="{health["last_seen"]}">{health["last_seen"]}</time>'
-                             if health["last_seen"] else "")
-                reported = health["displayed"]
-                with closing(connect(path)) as runtime_db:
-                    runtime_info = interactive.runtime(runtime_db, device_id)
-                display = (f'<p>Last reported on screen: <code>{escape(reported["url"])}</code></p>'
-                           if reported else "<p>No displayed release reported.</p>")
-                title_tag = "h1" if index == 0 else "h2"
-                cards.append(f"""
-                    <article class="device-card" data-tablet="{escape(name)}">
-                      <header class="device-header">
-                        <{title_tag}>{escape(name)}</{title_tag}>
-                        <span class="pill">{health['status'].capitalize()}</span>
-                        <p class="muted">Deployment status: {status_label}</p>
-                      </header>""")
-                if google_signin:
-                    cards.append(f'<p><a href="/portal/launcher?{urlencode({"device": device_id})}">Family launcher · tiles and PIN protection</a></p>')
-                    cards.append(f'<p><a href="/portal/apps?{urlencode({"device": device_id})}">Apps · upload, preview, and manage</a></p>')
-                if runtime_info:
-                    cards.append(f'<p class="muted">VibeDash {escape(runtime_info.get("vibedash_version", "unknown"))} · Android API {runtime_info["android_sdk"]} · WebView {escape(runtime_info["webview_version"])}</p>')
-                media_preview = self.media_release(reported["url"]) if reported else None
-                if reported and account.subject is not None and (media_preview or self.managed_release_id(reported["url"])):
-                    preview_query = escape(urlencode({"device": device_id, "release": reported["id"]}))
-                    source = f"/portal/preview?{preview_query}"
-                    if media_preview and media_preview[2] == "mp4":
-                        preview = f'<video src="{source}" muted autoplay loop playsinline aria-label="Artwork preview"></video>'
-                    elif media_preview:
-                        preview = f'<img src="{source}" alt="Artwork on {escape(name)}">'
-                    else:
-                        preview = (f'<iframe sandbox title="Preview of {escape(name)}" src="{source}" '
-                                   'tabindex="-1"></iframe>')
-                    caption = "On screen" if health["status"] == "online" else "Last reported on screen"
-                    cards.append(f"""
-                      <figure class="preview">
-                        <div class="preview-window">{preview}</div>
-                        <figcaption>{caption} · { "Artwork" if media_preview else "Dashboard" } preview</figcaption>
-                      </figure>""")
-                elif reported:
-                    app_match = re.fullmatch(re.escape(self.app_origin or "") + interactive.DEVICE_PATH + r"([a-f0-9]{32})", reported["url"])
-                    if app_match and account.subject is not None:
-                        query = escape(urlencode({"device": device_id, "id": app_match[1]}))
-                        cards.append(f'<p class="muted">A managed app was last reported on screen. <a href="/portal/apps/preview?{query}">Preview this version</a></p>')
-                    else:
-                        cards.append('<p class="muted">An external page was last reported on screen.</p>')
-
-                picker = ""
-                if account.subject is not None:
-                    choices = "".join(f'<button name="provider" value="{key}">{escape(label)}</button>'
-                                      for key, (label, _, _) in agent_connect.PROVIDERS.items())
-                    resume = (f'<a href="/portal/assistant/{pending_link}">Continue assistant setup</a>'
-                              if pending_link else "")
-                    prompt = "Connect another assistant" if has_agent else "Connect your assistant"
-                    picker = f"""
-                        <form method="post" action="/portal/assistant" class="assistant-picker">
-                          {device_fields}
-                          <h3>{prompt}</h3>
-                          <p>Choose the assistant you want to send dashboards to this tablet.</p>
-                          {resume}
-                          <div class="assistant-choices">{choices}</div>
-                        </form>"""
-                    if not has_agent:
-                        cards.append(picker)
-                        picker = ""
-                    elif not reported:
-                        cards.append("<h3>Choose your first dashboard</h3>")
-                        cards.append(self.starter_cards(provider))
-                    else:
-                        starter_query = urlencode({"device": device_id})
-                        cards.append(f'<p><a href="/portal/starters?{starter_query}">Dashboard ideas</a></p>')
-                cards.append(f"""
-                    <details class="settings"><summary>Tablet settings</summary>
-                    <div class="settings-content">
-                      <p>Tablet: {health['status'].capitalize()}{last_seen}</p>
-                      {display}
-                      {picker}
-                    <form method="post" action="/portal/assign" class="device">
-                      {device_fields}
-                      <label>Page URL
-                        <input type="url" name="url" value="{escape(url or '')}"
-                               placeholder="https://…" required>
-                      </label>
-                      <button type="submit">Assign page</button>
-                    </form>""")
-                if current and previous:
-                    target_id, target_url = previous
-                    cards.append(f"""
-                        <form method="post" action="/portal/rollback">
-                          {device_fields}
-                          <input type="hidden" name="id" value="{secrets.token_hex(16)}">
-                          <input type="hidden" name="target_id" value="{target_id}">
-                          <input type="hidden" name="current_id" value="{current['id']}">
-                          <p>Previously confirmed page: <code>{escape(target_url)}</code></p>
-                          <button type="submit">Restore previous page</button>
-                        </form>""")
-                if account.subject is not None:
-                    cards.append(f"""
-                        <details><summary>Device access</summary>
-                          <form method="post" action="/portal/grant">
-                            {device_fields}<button>Create agent token</button>
-                          </form>
-                          <form method="post" action="/portal/revoke">
-                            {device_fields}<button>Revoke all agent tokens</button>
-                          </form>
-                          <form method="post" action="/portal/unpair">
-                            {device_fields}
-                            <label class="confirmation"><input type="checkbox" name="confirm" value="yes" required>
-                              Remove this tablet, its assignment history, and its agent tokens
-                            </label>
-                            <button>Unpair tablet</button>
-                          </form>
-                        </details>""")
-                cards.append("</div></details></article>")
+            with closing(connect(path)) as view_db:
+                cards = [portal_home.device_card(self, view_db, account, info) for info in devices]
             template = Template((portal_files / "index.html").read_text(encoding="utf-8"))
             logout = (f'<form method="post" action="/portal/logout"><input type="hidden" name="csrf" value="{csrf}">'
                       '<button>Sign out</button></form>' if account.subject is not None else "")

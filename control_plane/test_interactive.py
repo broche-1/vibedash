@@ -128,7 +128,8 @@ class InteractiveTests(unittest.TestCase):
         self.http('POST','/v1/device/report',f'Bearer {self.tablet}',data={'id':'b'*32,'status':'active'})
         self.http('GET','/v1/device/assignment',f'Bearer {self.tablet}',displayed='b'*32)
         home = self.http('GET','/portal',cookie=cookie)[2]
-        self.assertIn(b'A managed app was last reported on screen.',home)
+        self.assertIn(b'Showing Breakfast',home)
+        self.assertIn(b'Preview experience',home)
         self.assertNotIn(b'An external page was last reported on screen.',home)
 
 
