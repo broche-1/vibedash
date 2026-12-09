@@ -159,6 +159,7 @@ def record_runtime(db, device_id, value):
                 or not isinstance(data.get('managed_apps_v1'), bool)):
             return
         clean = {k: data[k] for k in ('android_sdk', 'webview_version', 'managed_apps_v1')}
+        clean['launcher_v1'] = data.get('launcher_v1') is True
         version = data.get('vibedash_version', 'unknown')
         if isinstance(version, str) and len(version) <= 40 and version.isprintable():
             clean['vibedash_version'] = version
@@ -169,7 +170,9 @@ def record_runtime(db, device_id, value):
 
 
 def capabilities():
-    return {'managed_apps': {'version': 1, 'format': 'single_html', 'max_html_bytes': MAX_HTML_BYTES,
+    return {'launcher': {'version': 1, 'minimum_vibedash_version': '0.3.0', 'endpoint': '/v1/agent/launcher',
+            'startup': 'home', 'pin_digits': 6, 'pin_unlock': 'native tablet keypad',
+            'configuration': 'Agent-managed with household authorization; never echo or invent a parent PIN.'}, 'managed_apps': {'version': 1, 'format': 'single_html', 'max_html_bytes': MAX_HTML_BYTES,
             'max_json_bytes': BODY_LIMIT, 'max_releases_per_device': RELEASE_LIMIT,
             'device_storage_bytes': DEVICE_QUOTA, 'registry_html_storage_bytes': REGISTRY_QUOTA,
             'max_lifetime_releases': LIFETIME_RELEASE_LIMIT, 'network': 'none', 'inline_scripts': True,
@@ -337,6 +340,7 @@ class HandlerMixin:
         current = self.app_current(db, device_id)
         if current:
             protected.update(row[0] for row in db.execute('SELECT url FROM deployments WHERE device_id=? AND status="active" AND id!=? ORDER BY rowid DESC LIMIT 1', (device_id, current['id'])))
+        protected.update(row[0] for row in db.execute('SELECT d.url FROM launcher_items i JOIN deployments d ON d.device_id=i.device_id AND d.id=i.deployment_id WHERE i.device_id=?',(device_id,)))
         if url in protected:
             raise ValueError('Keep the assigned, displayed, and last working version for recovery. Archive it instead.')
         db.execute('INSERT OR IGNORE INTO app_tombstones VALUES (?,?)', (device_id, identifier))

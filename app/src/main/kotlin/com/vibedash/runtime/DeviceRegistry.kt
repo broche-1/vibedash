@@ -21,7 +21,7 @@ internal class DeviceRegistry private constructor(
 
     sealed interface State {
         data class Pairing(val code: String) : State
-        data class Assigned(val url: Uri?, val deploymentId: String?) : State
+        data class Assigned(val url: Uri?, val deploymentId: String?, val launcherRevision: Int? = null) : State
         data object Unpaired : State
     }
 
@@ -138,8 +138,10 @@ internal class DeviceRegistry private constructor(
         val url = if (value == JSONObject.NULL) null else requireNotNull(parseAppUrl(value as String))
         val id = if (payload.isNull("deployment_id")) null else payload.getString("deployment_id")
         require(id == null || (url != null && id.matches(Regex("[a-f0-9]{32}"))))
-        return State.Assigned(url, id)
+        return State.Assigned(url, id, payload.optJSONObject("launcher")?.takeIf { it.optBoolean("enabled") }?.getInt("revision"))
     }
+
+    fun fetchLauncher(): JSONObject = requireNotNull(request("/v1/device/launcher"))
 
     fun report(report: Report) {
         val body = JSONObject().put("id", report.id).put("status", report.status)
@@ -165,7 +167,7 @@ internal class DeviceRegistry private constructor(
                     .put("android_sdk", android.os.Build.VERSION.SDK_INT)
                     .put("vibedash_version", BuildConfig.VERSION_NAME)
                     .put("webview_version", android.webkit.WebView.getCurrentWebViewPackage()?.versionName ?: "unknown")
-                    .put("managed_apps_v1", true).toString())
+                    .put("launcher_v1", true).put("managed_apps_v1", true).toString())
             }
             connection.requestMethod = method
             if (body != null) {
@@ -182,14 +184,15 @@ internal class DeviceRegistry private constructor(
             if (status == 409 && path == "/v1/device/report") return JSONObject()
             check(status == 200 || status == 201)
             return connection.inputStream.bufferedReader(Charsets.UTF_8).use {
-                val text = CharArray(8193)
+                val limit = if (path == "/v1/device/launcher") 256 * 1024 else 8192
+                val text = CharArray(limit + 1)
                 var count = 0
                 while (count < text.size) {
                     val read = it.read(text, count, text.size - count)
                     if (read == -1) break
                     count += read
                 }
-                check(count in 1..8192)
+                check(count in 1..limit)
                 JSONObject(String(text, 0, count))
             }
         } finally {

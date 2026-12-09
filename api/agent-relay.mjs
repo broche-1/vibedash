@@ -10,6 +10,7 @@ function registryPath(search, method) {
     if (operation === "deploy" && (method === "GET" || method === "POST")) return "/v1/agent/deployments";
     if (operation === "publish" && method === "POST") return "/v1/agent/publish";
     if (operation === "rollback" && method === "POST") return "/v1/agent/rollback";
+    if (operation === "launcher" && ["GET", "POST"].includes(method)) return "/v1/agent/launcher";
     const id = search.get("id");
     if (operation === "capabilities" && method === "GET") return "/v1/agent/capabilities";
     if (operation === "apps" && ["GET", "POST"].includes(method)) return "/v1/agent/apps";

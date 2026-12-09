@@ -21,12 +21,13 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth, interactive
+    from . import agent_connect, media, portal_auth, interactive, launcher
 else:
     import agent_connect
     import media
     import portal_auth
     import interactive
+    import launcher
 
 token_hash = portal_auth.token_hash
 
@@ -144,6 +145,7 @@ def connect(path):
         agent_connect.initialize(db)
         media.initialize(db)
         interactive.initialize(db)
+        launcher.initialize(db)
     return db
 
 
@@ -188,6 +190,11 @@ def assign_device(db, device_id, url, deployment_id=None, rollback_of=None):
         if existing["url"] != url or existing.get("rollback_of") != rollback_of:
             raise ValueError("This deployment ID is already used for a different request.")
         return existing
+    if launcher.settings(db, device_id)[0]:
+        key = launcher.logical_key(db, device_id, url)[0]
+        known = db.execute("SELECT 1 FROM launcher_items WHERE device_id=? AND logical_key=?", (device_id,key)).fetchone()
+        if not known and db.execute("SELECT COUNT(*) FROM launcher_items WHERE device_id=?",(device_id,)).fetchone()[0] >= launcher.MAX_ITEMS:
+            raise ValueError("The collection is full. Remove an unused tile before assigning another experience.")
     result = db.execute("UPDATE devices SET url = ? WHERE id = ?", (url, device_id))
     if result.rowcount == 0:
         raise ValueError("Unknown device.")
@@ -198,6 +205,8 @@ def assign_device(db, device_id, url, deployment_id=None, rollback_of=None):
     if rollback_of:
         db.execute("INSERT INTO rollback_sources VALUES (?, ?, ?)",
                    (device_id, deployment_id, rollback_of))
+    if launcher.settings(db, device_id)[0]:
+        launcher.add(db, device_id, deployment_id)
     return deployment(db, device_id, deployment_id)
 
 
@@ -310,6 +319,8 @@ def revoke_agent_credentials(db, device_id):
 def unpair_device(db, device_id):
     db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
     revoke_agent_credentials(db, device_id)
+    db.execute("DELETE FROM launcher_items WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM launcher_settings WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM app_tombstones WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM app_verifications WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM app_releases WHERE device_id = ?", (device_id,))
@@ -334,7 +345,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
 
-    class Handler(interactive.HandlerMixin, BaseHTTPRequestHandler):
+    class Handler(launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
         app_origin = google_signin.origin.rstrip("/") if google_signin else None
         app_hash = staticmethod(token_hash)
         app_failure_label = staticmethod(lambda code: DEPLOYMENT_FAILURES.get(code, "The app could not open"))
@@ -496,6 +507,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.send_error(404)
 
         def do_POST(self):
+            if self.dispatch_launcher("POST"):
+                return
             if self.dispatch_apps("POST"):
                 return
             if google_signin and (match := re.fullmatch(r"/v1/connect/([a-f0-9]{32})/start", self.path)):
@@ -558,6 +571,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.dispatch_launcher("GET"):
+                return
             if self.dispatch_apps("GET"):
                 return
             if match := media.DEVICE_ROUTE.fullmatch(self.path):
@@ -646,7 +661,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.send_error(410 if revoked else 401)
                 return
 
-            self.send_json(200, {"url": row[1], **({"deployment_id": desired["id"]} if desired else {})})
+            with closing(connect(path)) as library_db:
+                enabled, revision, *_ = launcher.settings(library_db,row[0])
+            self.send_json(200, {"url": row[1], **({"deployment_id": desired["id"]} if desired else {}),
+                                **({"launcher": {"enabled": True, "revision": revision}} if enabled else {})})
 
         def dashboard_page(self, identifier):
             token = self.bearer_token()
@@ -707,7 +725,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             "Tell the user the six-digit approval_code and ask them to enter it on the VibeDash setup screen. Wait for approval.",
                             f"Poll GET {self.path} with the same bearer credential, at most every 5 seconds. When status is connected, the same credential can use GET /v1/agent/device and the VibeDash deployment API on this origin.",
                             "Confirm you are connected before proposing a first dashboard. Ask the user what would help in this room and obtain approval before replacing a page.",
-                            "Read the agent guide before building or publishing. Discover GET /v1/agent/capabilities. Self-contained interactive apps use POST /v1/agent/apps for candidate upload and POST /v1/agent/apps/{release_id}/assign after preview approval; no hosting account is needed. Apps needing network access require standalone HTTPS hosting. Never assign assistant share/preview wrappers. Check the target Android WebView and verify the actual task inside VibeDash; active status only confirms the outer page opened.",
+                            "Read the agent guide before building or publishing. Discover GET /v1/agent/capabilities. Configure tiles and optional protection through the agent API; the portal is a fallback. Ask for a parent-chosen PIN only if none exists and protection is requested; never echo it. Unlock protected tiles with the native tablet keypad. Self-contained interactive apps use POST /v1/agent/apps for candidate upload and POST /v1/agent/apps/{release_id}/assign after preview approval; no hosting account is needed. Apps needing network access require standalone HTTPS hosting. Never assign assistant share/preview wrappers. Check the target Android WebView and verify the actual task inside VibeDash; active status only confirms the outer page opened.",
                         ],
                         "capabilities_url": "/v1/agent/capabilities",
                         "agent_guide": "https://vibedash-phi.vercel.app/agent-guide",
@@ -789,7 +807,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     owner = db.execute("SELECT name FROM device_owners WHERE device_id = ?", (row[0],)).fetchone()
                     status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0]),
                                             "health": device_health(db, row[0], int(time.time())),
-                                            "capabilities": interactive.capabilities(), "runtime": interactive.runtime(db, row[0]),
+                                            "launcher": launcher.manifest(db, row[0]), "capabilities": interactive.capabilities(), "runtime": interactive.runtime(db, row[0]),
                                             **({"device_name": owner[0]} if owner else {})}
                 elif self.path == "/v1/agent/deployments":
                     status, payload = 200, {"deployments": deployment_records(db, row[0], limit=HISTORY_LIMIT)}
@@ -824,7 +842,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     status, payload = 401, {"error": "Invalid device credential."}
                 else:
                     desired = deployment(db, row[0])
-                    if desired is None or desired["id"] != identifier:
+                    in_library = launcher.settings(db,row[0])[0] and db.execute(
+                        "SELECT 1 FROM launcher_items WHERE device_id=? AND deployment_id=?",(row[0],identifier)).fetchone()
+                    if (desired is None or desired["id"] != identifier) and not in_library:
                         status, payload = 409, {"error": "This deployment is no longer current."}
                     else:
                         db.execute("UPDATE deployments SET status = ? WHERE device_id = ? AND id = ?",
@@ -914,7 +934,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.send_header("Set-Cookie", cookie)
             self.end_headers()
 
-        def portal_form(self):
+        def portal_form(self, max_fields=5):
             if (self.headers.get("Transfer-Encoding") or
                     self.headers.get_content_type() != "application/x-www-form-urlencoded"):
                 raise ValueError
@@ -922,7 +942,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if not 0 < length <= 8192:
                 raise ValueError
             fields = parse_qs(self.rfile.read(length).decode("ascii"),
-                              strict_parsing=True, max_num_fields=5, keep_blank_values=True)
+                              strict_parsing=True, max_num_fields=max_fields, keep_blank_values=True)
             if any(len(values) != 1 for values in fields.values()):
                 raise ValueError
             return {key: values[0] for key, values in fields.items()}
@@ -1029,7 +1049,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
             prompt = ("Please connect to my VibeDash screen using this setup link: " + share
-                      + "\nRead the supplied agent guide before building or publishing. For self-contained interactive apps, prefer VibeDash managed app publishing (candidate upload, private preview, then approved assignment), with no separate hosting account. Discover capabilities first. Never deploy an assistant share/preview wrapper. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
+                      + "\nRead the supplied agent guide before building or publishing. For self-contained interactive apps, prefer VibeDash managed app publishing (candidate upload, private preview, then approved assignment), with no separate hosting account. Discover capabilities first. Handle setup and tile configuration through the agent API wherever supported; use the portal only as a fallback. When asked to protect a tile, ask for a parent-chosen six-digit PIN only if none exists, never echo it, and use the native tablet keypad for unlocking. Never deploy an assistant share/preview wrapper. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
             template = Template((portal_files / "connect.html").read_text(encoding="utf-8"))
             page = template.substitute(
                 title=f"Connect {escape(name)}", assistant=escape(name),
@@ -1252,6 +1272,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         <p class="muted">Deployment status: {status_label}</p>
                       </header>""")
                 if google_signin:
+                    cards.append(f'<p><a href="/portal/launcher?{urlencode({"device": device_id})}">Family launcher · tiles and PIN protection</a></p>')
                     cards.append(f'<p><a href="/portal/apps?{urlencode({"device": device_id})}">Apps · upload, preview, and manage</a></p>')
                 if runtime_info:
                     cards.append(f'<p class="muted">VibeDash {escape(runtime_info.get("vibedash_version", "unknown"))} · Android API {runtime_info["android_sdk"]} · WebView {escape(runtime_info["webview_version"])}</p>')

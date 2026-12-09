@@ -67,6 +67,10 @@ class MainActivity : Activity() {
 
     private lateinit var screen: FrameLayout
     private lateinit var controls: LinearLayout
+    private lateinit var homeButton: Button
+    private var family: FamilyLauncher? = null
+    private var selectedTile: String? = null
+    private var launcherRequired = false
     private lateinit var refreshButton: Button
     private lateinit var refreshSettings: Button
     private var foreground = false
@@ -98,6 +102,11 @@ class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+        if (android.os.Build.VERSION.SDK_INT >= 33) {
+            onBackInvokedDispatcher.registerOnBackInvokedCallback(android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT) {
+                if (launcherRequired) showHome() else finish()
+            }
+        }
         screen = FrameLayout(this)
         refreshButton = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
             setText(R.string.refresh_now)
@@ -107,10 +116,15 @@ class MainActivity : Activity() {
             setText(R.string.refresh_settings)
             setOnClickListener { showRefreshSettings() }
         }
+        homeButton = Button(this).apply {
+            text = "Home"
+            setOnClickListener { showHome() }
+        }
         controls = LinearLayout(this).apply {
             gravity = Gravity.END
             visibility = View.GONE
             setBackgroundColor(Color.rgb(25, 47, 41))
+            addView(homeButton)
             addView(refreshButton)
             addView(refreshSettings)
         }
@@ -130,6 +144,11 @@ class MainActivity : Activity() {
 
         registry = config.getOrNull()
         val device = registry
+        if (device != null) {
+            family = FamilyLauncher(this, device.cacheKey, mediaExecutor)
+            launcherRequired = family?.requiresHome == true
+            if (launcherRequired) { showHome(); return }
+        }
         val initialUrl = if (device == null) {
             DEMO_URL
         } else {
@@ -172,10 +191,27 @@ class MainActivity : Activity() {
             }
         }
         val result = runCatching { device.fetchState(displayedDeploymentId.get()) }
+        val library = if ((result.getOrNull() as? DeviceRegistry.State.Assigned)?.launcherRevision != null)
+            runCatching { device.fetchLauncher() } else null
         runOnUiThread {
             if (generation != pollGeneration) return@runOnUiThread
             if (manual) checkingRefresh = false
             result.onSuccess { state ->
+                if (state is DeviceRegistry.State.Assigned && state.launcherRevision != null) {
+                    val wasRequired = launcherRequired
+                    launcherRequired = true
+                    if (family == null) family = FamilyLauncher(this, device.cacheKey, mediaExecutor)
+                    val oldRevision = family?.manifest?.optInt("revision")
+                    val fresh = library?.getOrNull()
+                    if (fresh != null) runCatching { family?.accept(fresh) }
+                    val current = family?.items?.find { it.getString("id") == selectedTile && !it.getBoolean("hidden") }
+                    val changedPin = family?.manifest?.optInt("pin_revision") != openedPinRevision
+                    val changedLock = current?.optBoolean("requires_pin") == true && !openedLocked
+                    if (!wasRequired || (selectedTile == null && oldRevision != family?.manifest?.optInt("revision")) ||
+                        (selectedTile != null && (current == null || changedPin || changedLock))) showHome()
+                    lastDeviceState = state
+                    return@onSuccess
+                }
                 applyDeviceState(device, state, manual)
                 if (manual && state is DeviceRegistry.State.Assigned && state.url != null && loadingPage == null) {
                     val page = displayedPage
@@ -190,7 +226,7 @@ class MainActivity : Activity() {
             }.onFailure {
                 if (manual) {
                     refreshNotice(R.string.refresh_check_failed)
-                } else if (displayedPage == null && loadingPage == null && lastDeviceState == null) {
+                } else if (!launcherRequired && displayedPage == null && loadingPage == null && lastDeviceState == null) {
                     showStatus(R.string.registry_unavailable)
                 }
             }
@@ -233,8 +269,45 @@ class MainActivity : Activity() {
         }
     }
 
+    private var openedPinRevision = 0
+    private var openedLocked = false
+
+    private fun showHome() {
+        family?.dismiss()
+        selectedTile = null
+        discardLoadingPage()
+        displayedPage?.let(::dispose)
+        displayedPage = null
+        displayedDeploymentId.set(null)
+        pendingReport.set(null)
+        statusView?.let(screen::removeView)
+        val home = family?.home { item ->
+            val current = family?.items?.find { it.getString("id") == item.getString("id") && !it.getBoolean("hidden") }
+            if (current != null) {
+                selectedTile = current.getString("id")
+                openedPinRevision = family?.manifest?.optInt("pin_revision") ?: 0
+                openedLocked = current.getBoolean("requires_pin")
+                openPage(DeviceRegistry.State.Assigned(DeviceRegistry.parseAppUrl(current.getString("url")), current.getString("deployment_id")))
+            }
+        } ?: return
+        statusView = home
+        screen.addView(home, FrameLayout.LayoutParams(-1,-1))
+        updateRefreshControls()
+        scheduleAutoRefresh()
+    }
+
+    @Deprecated("Native launcher handles Back")
+    override fun onBackPressed() {
+        if (launcherRequired) showHome() else super.onBackPressed()
+    }
+
     private fun refreshNow() {
         val page = displayedPage ?: return
+        if (launcherRequired) {
+            if (registry?.isManagedContent(requireNotNull(page.assignment.url)) != true) reloadHostedPage(page, manual = true)
+            else refreshNotice(R.string.latest_snapshot)
+            return
+        }
         if (loadingPage != null || checkingRefresh) return
         val device = registry
         if (device == null) {
@@ -289,7 +362,9 @@ class MainActivity : Activity() {
     private fun updateRefreshControls() {
         val url = displayedPage?.assignment?.url
         val hideForArtwork = displayedPage?.view is ArtworkView && !artworkControlsVisible
-        controls.visibility = if (url == null || hideForArtwork) View.GONE else View.VISIBLE
+        controls.visibility = if (launcherRequired || (url != null && !hideForArtwork)) View.VISIBLE else View.GONE
+        homeButton.visibility = if (launcherRequired) View.VISIBLE else View.GONE
+        refreshButton.visibility = if (url == null) View.GONE else View.VISIBLE
         refreshButton.isEnabled = loadingPage == null && !checkingRefresh
         refreshSettings.visibility = if (url != null && registry?.isManagedContent(url) != true) View.VISIBLE else View.GONE
     }
@@ -299,6 +374,7 @@ class MainActivity : Activity() {
     }
 
     private fun loadDesired(manual: Boolean = false) {
+        if (launcherRequired) return
         val assignment = lastDeviceState as? DeviceRegistry.State.Assigned ?: return
         if (assignment.url == null || loadingPage?.restoring == true ||
             loadingPage?.assignment == assignment
@@ -314,6 +390,10 @@ class MainActivity : Activity() {
     }
 
     private fun clearAssignment(device: DeviceRegistry) {
+        family?.clear()
+        family = null
+        launcherRequired = false
+        selectedTile = null
         assignments.getStringSet("${device.cacheKey}:app-origins", emptySet()).orEmpty().toSet()
             .forEach { android.webkit.WebStorage.getInstance().deleteOrigin(it) }
         assignments.edit().remove(device.cacheKey).remove("${device.cacheKey}:deployment")
@@ -335,6 +415,8 @@ class MainActivity : Activity() {
     }
 
     override fun onStop() {
+        family?.dismiss()
+        if (launcherRequired) showHome()
         foreground = false
         (displayedPage?.view as? ArtworkView)?.setForeground(false)
         (loadingPage?.view as? ArtworkView)?.setForeground(false)
@@ -370,6 +452,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        family?.dismiss()
         pollExecutor.shutdownNow()
         mediaExecutor.shutdownNow()
         discardLoadingPage()
@@ -448,7 +531,7 @@ class MainActivity : Activity() {
 
             override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
                 if (!request.isForMainFrame) return dashboardHeaders != null
-                if (dashboardHeaders == null && matchesOrigin(request.url)) return false
+                if (dashboardHeaders == null && matchesOrigin(request.url) && (!launcherRequired || request.url.toString() == target.toString())) return false
                 if (loadingPage === page) {
                     view.post { if (loadingPage === page) failPage(page, LoadFailure.REDIRECT) }
                 }
@@ -635,7 +718,7 @@ class MainActivity : Activity() {
     private fun report(page: Page, status: String, failureReason: String? = null) {
         val id = page.assignment.deploymentId ?: return
         val desired = lastDeviceState
-        if (desired == null || desired == page.assignment) {
+        if (launcherRequired || desired == null || desired == page.assignment) {
             pendingReport.set(DeviceRegistry.Report(id, status, failureReason))
         }
     }
@@ -723,9 +806,10 @@ class MainActivity : Activity() {
         val id = page.assignment.url?.let(device::appReleaseId) ?: return
         val previousId = previous?.assignment?.url?.let(device::appReleaseId)
         val directory = filesDir.resolve("apps/${device.cacheKey}")
+        val collection = family?.items.orEmpty().mapNotNull { DeviceRegistry.parseAppUrl(it.getString("url"))?.let(device::appReleaseId)?.let { id -> "$id.json" } }
         mediaExecutor.execute {
             directory.resolve("$id.json").setLastModified(System.currentTimeMillis())
-            val keep = mutableSetOf("$id.json")
+            val keep = mutableSetOf("$id.json").apply { addAll(collection) }
             if (previousId != null) keep.add("$previousId.json")
             else directory.listFiles()?.filter { it.extension == "json" && it.name !in keep }
                 ?.maxByOrNull { it.lastModified() }?.let { keep.add(it.name) }
@@ -735,7 +819,7 @@ class MainActivity : Activity() {
 
     private fun pruneMediaCache(page: Page, previous: Page?) {
         val device = registry ?: return
-        val keep = setOfNotNull(page.mediaFile?.name, previous?.mediaFile?.name)
+        val keep = setOfNotNull(page.mediaFile?.name, previous?.mediaFile?.name) + family?.items.orEmpty().mapNotNull { DeviceRegistry.parseAppUrl(it.getString("url"))?.let(device::mediaFileName) }
         val cache = cacheDir.resolve("media/${device.cacheKey}")
         mediaExecutor.execute {
             cache.listFiles()?.filter { it.extension != "part" && it.name !in keep }?.forEach { it.delete() }

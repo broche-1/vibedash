@@ -4,6 +4,10 @@
   "outputDirectory": "public",
   "rewrites": [
     {
+      "source": "/v1/agent/launcher",
+      "destination": "/api/agent-relay?operation=launcher"
+    },
+    {
       "source": "/v1/agent/apps/:id/verify",
       "destination": "/api/agent-relay?operation=app-verify&id=:id"
     },

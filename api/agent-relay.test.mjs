@@ -20,7 +20,7 @@ test('managed app relay preserves scope, methods, content type, and upload limit
     }));
   try {
     for (const [operation, method, target] of [
-      ['capabilities','GET','/v1/agent/capabilities'], ['apps','POST','/v1/agent/apps'],
+      ['launcher','GET','/v1/agent/launcher'], ['launcher','POST','/v1/agent/launcher'], ['capabilities','GET','/v1/agent/capabilities'], ['apps','POST','/v1/agent/apps'],
       ['app','DELETE',`/v1/agent/apps/${id}`], ['app-assign','POST',`/v1/agent/apps/${id}/assign`],
       ['app-archive','POST',`/v1/agent/apps/${id}/archive`], ['app-verify','POST',`/v1/agent/apps/${id}/verify`],
     ]) {

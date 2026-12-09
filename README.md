@@ -20,6 +20,14 @@ Open **VibeDash** from the launcher on an Android 11 or newer device. Use a stoc
 - With Wi-Fi off, open the app and check that a failed load offers **Try again**. Reconnect and retry.
 - Swipe from a screen edge to reveal Android’s system bars and leave the app.
 
+## Family launcher and parent PIN
+
+VibeDash 0.3.0 adds an opt-in native Home screen with up to 32 experience tiles and optional six-digit parent PIN protection. Agents configure it through `GET/POST /v1/agent/launcher`; the [agent guide](public/agent-guide.md#configure-the-family-launcher-through-an-agent) documents fields, capabilities, and authorization. The portal’s Family launcher page is a fallback. No PIN is set by default.
+
+Selecting a protected tile opens a native keypad. Home, backgrounding, and restart relock it. Offline manifest and PIN verifier are encrypted with Android Keystore; neither enters a WebView. Five failed attempts begin an increasing cooldown. Protection is a parental gate within VibeDash, not an Android kiosk lock or authentication for a public website. Remote protection changes apply when the tablet reconnects and syncs.
+
+The launcher always starts on Home, keeps a native Home control visible, and preserves lock settings across updates with the same managed `app_id`. Previously downloaded managed apps and media reopen offline. A hosted page still needs connectivity. Games should checkpoint local saves before Home closes their WebView.
+
 ## Assign a page remotely
 
 The bench registry uses Python 3 and SQLite. From the project directory, start it on loopback.

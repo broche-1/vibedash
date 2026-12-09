@@ -1,0 +1,173 @@
+package com.vibedash.runtime
+
+import android.app.Activity
+import android.app.AlertDialog
+import android.content.Context
+import android.graphics.Color
+import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyProperties
+import android.view.Gravity
+import android.view.WindowManager
+import android.widget.*
+import org.json.JSONObject
+import java.security.KeyStore
+import java.security.MessageDigest
+import java.util.Base64
+import java.util.concurrent.ExecutorService
+import javax.crypto.Cipher
+import javax.crypto.KeyGenerator
+import javax.crypto.SecretKey
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.GCMParameterSpec
+import javax.crypto.spec.PBEKeySpec
+
+internal object ParentPin {
+    fun matches(pin: CharArray, verifier: JSONObject): Boolean {
+        val spec = PBEKeySpec(pin, Base64.getUrlDecoder().decode(verifier.getString("salt")), 600_000, 256)
+        return try {
+            require(verifier.getInt("iterations") == 600_000)
+            MessageDigest.isEqual(SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded,
+                Base64.getUrlDecoder().decode(verifier.getString("digest")))
+        } finally { spec.clearPassword(); pin.fill('\u0000') }
+    }
+}
+
+/** Private native state: neither the manifest nor the verifier enters a WebView. */
+internal class FamilyLauncher(private val activity: Activity, private val key: String, private val executor: ExecutorService) {
+    private val prefs = activity.getSharedPreferences("family_launcher", Context.MODE_PRIVATE)
+    private val alias = "family-launcher-$key"
+    var manifest: JSONObject? = load()
+        private set
+    var dialog: AlertDialog? = null
+        private set
+    val enabled get() = manifest?.optBoolean("enabled") == true
+    val items: List<JSONObject> get() = manifest?.optJSONArray("items")?.let { a -> (0 until a.length()).map { a.getJSONObject(it) } }.orEmpty()
+    fun accept(value: JSONObject) {
+        // Parse and validate everything before replacing the last working manifest.
+        require(value.getJSONArray("items").length() <= 32)
+        val a = value.getJSONArray("items")
+        for (i in 0 until a.length()) {
+            val item = a.getJSONObject(i)
+            require(item.getString("id").matches(Regex("[a-f0-9]{32}")))
+            require(item.getString("deployment_id").matches(Regex("[a-f0-9]{32}")))
+            require(DeviceRegistry.parseAppUrl(item.getString("url")) != null)
+        }
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.ENCRYPT_MODE, secret())
+        val bytes = cipher.doFinal(value.toString().toByteArray(Charsets.UTF_8))
+        check(prefs.edit().putBoolean("$key:enabled", value.getBoolean("enabled"))
+            .putString(key, Base64.getEncoder().encodeToString(cipher.iv + bytes)).commit())
+        manifest = value
+    }
+    // A missing/corrupt encrypted cache must never fall back to opening the old protected page.
+    val requiresHome get() = enabled || prefs.getBoolean("$key:enabled", false)
+    private fun secret(): SecretKey {
+        val store = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        (store.getKey(alias, null) as? SecretKey)?.let { return it }
+        return KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore").apply {
+            init(KeyGenParameterSpec.Builder(alias, KeyProperties.PURPOSE_ENCRYPT or KeyProperties.PURPOSE_DECRYPT)
+                .setBlockModes(KeyProperties.BLOCK_MODE_GCM).setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE).build())
+        }.generateKey()
+    }
+    private fun load(): JSONObject? = runCatching {
+        val bytes = Base64.getDecoder().decode(prefs.getString(key, null) ?: return null)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, secret(), GCMParameterSpec(128, bytes.copyOfRange(0,12)))
+        JSONObject(String(cipher.doFinal(bytes.copyOfRange(12,bytes.size)), Charsets.UTF_8))
+    }.getOrNull()
+    fun clear() {
+        dismiss()
+        prefs.edit().remove(key).remove("$key:enabled").remove("$key:failures").remove("$key:until").commit()
+        KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
+        manifest = null
+    }
+    fun dismiss() { dialog?.dismiss(); dialog = null }
+    fun home(open: (JSONObject) -> Unit): android.view.View = ScrollView(activity).apply {
+        setBackgroundColor(Color.rgb(245,246,237))
+        addView(LinearLayout(activity).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(32,24,32,24)
+            addView(TextView(activity).apply { text = "Make yourself at home"; textSize = 30f; setTextColor(Color.rgb(25,47,41)); isAccessibilityHeading = true })
+            addView(TextView(activity).apply { text = "Choose something to play, explore, or enjoy."; textSize = 18f; setTextColor(Color.DKGRAY) })
+            val visible = items.filter { !it.getBoolean("hidden") }
+            if (visible.isEmpty()) addView(TextView(activity).apply { text = "Ask your agent to add an experience to Home."; textSize = 20f; setTextColor(Color.DKGRAY) })
+            visible.forEach { item ->
+                val device = DeviceRegistry.fromConfiguration(activity)
+                val url = DeviceRegistry.parseAppUrl(item.getString("url"))!!
+                val app = device?.appReleaseId(url)
+                val media = device?.mediaFileName(url)
+                val cached = (app != null && activity.filesDir.resolve("apps/$key/$app.json").isFile) ||
+                    (media != null && activity.cacheDir.resolve("media/$key/$media").isFile)
+                addView(Button(activity).apply {
+                    text = item.getString("title") + (if (item.getBoolean("requires_pin")) "  ·  Parent PIN" else "") +
+                        "\n" + item.getString("kind").replaceFirstChar { it.uppercase() } + "  ·  " + (if (cached) "Saved on this tablet" else "Needs internet to open")
+                    textSize = 22f; isAllCaps = false; gravity = Gravity.START or Gravity.CENTER_VERTICAL
+                    minHeight = 112
+                    setPadding(24,16,24,16)
+                    setOnClickListener { if (item.getBoolean("requires_pin")) unlock(item,open) else open(item) }
+                }, LinearLayout.LayoutParams(-1,-2).apply { topMargin = 20 })
+            }
+        })
+    }
+    private fun unlock(item: JSONObject, open: (JSONObject) -> Unit) {
+        dismiss()
+        val revision = manifest?.getInt("revision") ?: return
+        val verifier = manifest?.optJSONObject("pin_verifier") ?: return
+        var entered = ""
+        var busy = false
+        var session: AlertDialog? = null
+        val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(24,16,24,16) }
+        val message = TextView(activity).apply { text = "Enter parent PIN"; textSize = 22f; gravity = Gravity.CENTER }
+        content.addView(message)
+        val pad = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
+        content.addView(pad)
+        fun update() {
+            val remaining = prefs.getLong("$key:until",0) - System.currentTimeMillis()
+            message.text = if (remaining > 0) "Try again in ${(remaining+999)/1000} seconds" else if (entered.isEmpty()) "Enter parent PIN" else "●".repeat(entered.length)
+        }
+        listOf(listOf("1","2","3"),listOf("4","5","6"),listOf("7","8","9"),listOf("Clear","0","⌫")).forEach { row ->
+            pad.addView(LinearLayout(activity).apply {
+                row.forEach { label -> addView(Button(activity).apply {
+                    text = label; textSize = 22f; minHeight = 64
+                    setOnClickListener {
+                        if (busy) return@setOnClickListener
+                        if (prefs.getLong("$key:until",0) > System.currentTimeMillis()) { update(); return@setOnClickListener }
+                        entered = when(label) { "Clear" -> ""; "⌫" -> entered.dropLast(1); else -> entered + label }
+                        update()
+                        if (entered.length == 6) {
+                            busy = true
+                            val candidate = entered.toCharArray(); entered = ""
+                            executor.execute {
+                                val correct = runCatching { ParentPin.matches(candidate, verifier) }.getOrDefault(false)
+                                candidate.fill('\u0000')
+                                activity.runOnUiThread {
+                                    busy = false
+                                    if (manifest?.getInt("revision") != revision) return@runOnUiThread
+                                    if (correct) {
+                                        prefs.edit().remove("$key:failures").remove("$key:until").commit()
+                                        if (dialog === session && session?.isShowing == true) { dismiss(); open(item) }
+                                    } else {
+                                        val count = prefs.getInt("$key:failures",0)+1
+                                        val delay = if (count >= 5) (30_000L shl ((count-5).coerceAtMost(5))).coerceAtMost(900_000L) else 0L
+                                        prefs.edit().putInt("$key:failures",count.coerceAtMost(100)).putLong("$key:until",System.currentTimeMillis()+delay).commit()
+                                        if (dialog !== session || session?.isShowing != true) return@runOnUiThread
+                                        update()
+                                        if (delay == 0L) message.text = "Incorrect PIN. Try again."
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }, LinearLayout.LayoutParams(0,-2,1f)) }
+            })
+        }
+        update()
+        session = AlertDialog.Builder(activity).setTitle(item.getString("title")).setView(content)
+            .setNegativeButton(android.R.string.cancel,null).create().also {
+                it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                it.show()
+                it.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+            }
+        dialog = session
+    }
+}
