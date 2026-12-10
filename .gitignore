@@ -7,3 +7,9 @@ local.properties
 __pycache__/
 *.sqlite3
 *.sqlite3-*
+
+# Android signing material
+*.jks
+*.keystore
+*.p12
+*.pfx

@@ -3,6 +3,7 @@ package com.vibedash.runtime
 import android.annotation.SuppressLint
 import android.app.Activity
 import android.app.AlertDialog
+import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Color
@@ -73,6 +74,7 @@ class MainActivity : Activity() {
     private var launcherRequired = false
     private lateinit var refreshButton: Button
     private lateinit var refreshSettings: Button
+    private lateinit var softwareSettings: SoftwareUpdateSettings
     private var foreground = false
     private var artworkControlsVisible = false
     private val hideArtworkControls = Runnable {
@@ -116,17 +118,22 @@ class MainActivity : Activity() {
             setText(R.string.refresh_settings)
             setOnClickListener { showRefreshSettings() }
         }
+        val settingsButton = Button(this, null, android.R.attr.borderlessButtonStyle).apply {
+            text = "Settings"
+            setOnClickListener { softwareSettings.show() }
+        }
+        softwareSettings = SoftwareUpdateSettings(this, settingsButton)
         homeButton = Button(this).apply {
             text = "Home"
             setOnClickListener { showHome() }
         }
         controls = LinearLayout(this).apply {
             gravity = Gravity.END
-            visibility = View.GONE
             setBackgroundColor(Color.rgb(25, 47, 41))
             addView(homeButton)
             addView(refreshButton)
             addView(refreshSettings)
+            addView(settingsButton)
         }
         setContentView(LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -136,6 +143,7 @@ class MainActivity : Activity() {
             ))
         })
 
+        updateRefreshControls()
         val config = runCatching { DeviceRegistry.fromConfiguration(this) }
         if (config.isFailure) {
             showStatus(R.string.invalid_config)
@@ -169,6 +177,7 @@ class MainActivity : Activity() {
     override fun onStart() {
         super.onStart()
         foreground = true
+        softwareSettings.onStart()
         (displayedPage?.view as? ArtworkView)?.setForeground(true)
         (loadingPage?.view as? ArtworkView)?.setForeground(true)
         (displayedPage?.view as? ManagedAppView)?.onResume()
@@ -362,7 +371,7 @@ class MainActivity : Activity() {
     private fun updateRefreshControls() {
         val url = displayedPage?.assignment?.url
         val hideForArtwork = displayedPage?.view is ArtworkView && !artworkControlsVisible
-        controls.visibility = if (launcherRequired || (url != null && !hideForArtwork)) View.VISIBLE else View.GONE
+        controls.visibility = if (hideForArtwork && !launcherRequired) View.GONE else View.VISIBLE
         homeButton.visibility = if (launcherRequired) View.VISIBLE else View.GONE
         refreshButton.visibility = if (url == null) View.GONE else View.VISIBLE
         refreshButton.isEnabled = loadingPage == null && !checkingRefresh
@@ -414,7 +423,24 @@ class MainActivity : Activity() {
         scheduleAutoRefresh()
     }
 
+    override fun onResume() {
+        super.onResume()
+        softwareSettings.onResume()
+    }
+
+    override fun onPause() {
+        softwareSettings.onPause()
+        super.onPause()
+    }
+
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        softwareSettings.onActivityResult(requestCode, resultCode)
+    }
+
     override fun onStop() {
+        softwareSettings.onStop()
         family?.dismiss()
         if (launcherRequired) showHome()
         foreground = false
@@ -452,6 +478,7 @@ class MainActivity : Activity() {
     }
 
     override fun onDestroy() {
+        softwareSettings.close()
         family?.dismiss()
         pollExecutor.shutdownNow()
         mediaExecutor.shutdownNow()

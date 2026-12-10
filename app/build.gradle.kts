@@ -23,8 +23,8 @@ android {
         applicationId = "com.vibedash.runtime"
         minSdk = 30
         targetSdk = 36
-        versionCode = 5
-        versionName = "0.3.1"
+        versionCode = 6
+        versionName = "0.3.2"
         buildConfigField("String", "REGISTRY_ORIGIN", "\"$registryOrigin\"")
     }
 
@@ -44,5 +44,6 @@ kotlin {
 
 dependencies {
     testImplementation("junit:junit:4.13.2")
+    implementation("androidx.core:core:1.15.0")
     implementation("com.google.zxing:core:3.5.4")
 }
