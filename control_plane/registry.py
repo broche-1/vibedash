@@ -891,7 +891,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         def send_json(self, status, payload):
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
 
-        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False):
+        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False, form_redirect=None):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
@@ -899,6 +899,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
             form_action = "'self' https://accounts.google.com" if google_login else "'self'"
+            if form_redirect:
+                # Only the OAuth consent renderer supplies a validated registered callback.
+                callback = urlsplit(form_redirect)
+                form_action += " " + callback.scheme + "://" + callback.netloc
             policy = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; "
             if preview:
                 policy = ("sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; "

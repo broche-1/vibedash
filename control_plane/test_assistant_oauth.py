@@ -60,8 +60,12 @@ class AssistantOAuthTest(unittest.TestCase):
         return status, json.loads(body)
 
     def test_owner_consent_pkce_exchange_and_single_use(self):
-        status, _, body = self.http('GET', '/oauth/authorize?' + urlencode(self.params), cookie=self.cookie)
+        status, headers, body = self.http('GET', '/oauth/authorize?' + urlencode(self.params), cookie=self.cookie)
         self.assertEqual(status, 200)
+        self.assertIn(b"form-action 'self' https://connector.example;", headers)
+        self.assertNotIn(b'form-action *', headers)
+        _, ordinary_headers, _ = self.http('GET', '/portal', cookie=self.cookie)
+        self.assertNotIn(b'https://connector.example', ordinary_headers)
         self.assertIn(b'Allow tablet access', body)
         self.assertIn(b'full tablet access', body)
         code = self.code()
