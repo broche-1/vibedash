@@ -2,7 +2,7 @@
 
 ## Product intent and status
 
-VibeDash should preserve the range of household experiences people can build while running economically on modest hardware. Explore 2GB physical RAM as a future cost-reduction target. It is not a supported minimum, a measured requirement, or a guarantee for arbitrary web applications. Use 4GB as a comparison baseline during qualification; do not mistake that baseline for an experimentally established requirement either.
+Wonderframed should preserve the range of household experiences people can build while running economically on modest hardware. Explore 2GB physical RAM as a future cost-reduction target. It is not a supported minimum, a measured requirement, or a guarantee for arbitrary web applications. Use 4GB as a comparison baseline during qualification; do not mistake that baseline for an experimentally established requirement either.
 
 The near-term hardware path remains used Android tablets with screens of at least 10 inches and direct installation of the existing runtime. Do not lower Android/API compatibility, remove touch or video, or replace the browser runtime merely to claim 2GB viability. Any such product change needs a separate decision.
 

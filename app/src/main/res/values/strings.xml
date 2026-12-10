@@ -1,26 +1,26 @@
 <resources>
     <string name="app_name">Wonderframed</string>
-    <string name="load_failed">VibeDash couldn’t load the page. Check Wi-Fi and try again.</string>
+    <string name="load_failed">Wonderframed couldn’t load the page. Check Wi-Fi and try again.</string>
     <string name="renderer_exited">The page stopped unexpectedly.</string>
     <string name="redirect_blocked">This page redirects to a different site. Assign the final HTTPS URL.</string>
     <string name="retry">Try again</string>
     <string name="tablet_paired_heading">Your tablet is linked</string>
     <string name="waiting_for_assignment">On your phone, finish setting up this screen with your assistant.</string>
-    <string name="invalid_config">The VibeDash device configuration is invalid.</string>
-    <string name="connecting_to_registry">Connecting to the VibeDash registry…</string>
-    <string name="registry_unavailable">Unable to reach the VibeDash registry. Retrying…</string>
-    <string name="device_unpaired">This tablet was removed from VibeDash. Contact your operator to pair it again.</string>
+    <string name="invalid_config">The Wonderframed device configuration is invalid.</string>
+    <string name="connecting_to_registry">Connecting to the Wonderframed registry…</string>
+    <string name="registry_unavailable">Unable to reach the Wonderframed registry. Retrying…</string>
+    <string name="device_unpaired">This tablet was removed from Wonderframed. Contact your operator to pair it again.</string>
     <string name="scan_pairing_heading">Scan this QR code to get started</string>
     <string name="pairing_instructions">Open the Camera app on your phone. Point it at the code, then tap the link that appears.</string>
     <string name="pairing_code">Pairing code %1$s</string>
-    <string name="pairing_qr">QR code for the VibeDash pairing portal</string>
+    <string name="pairing_qr">QR code for the Wonderframed pairing portal</string>
     <string name="dashboard_download">The host sent a download instead of a web page.</string>
     <string name="dashboard_empty">The dashboard opened without visible content.</string>
     <string name="refresh_now">Refresh</string>
     <string name="refresh_settings">Auto-refresh</string>
     <string name="screen_refreshed">Screen refreshed.</string>
     <string name="latest_snapshot">You’re showing the latest published version.</string>
-    <string name="refresh_check_failed">Couldn’t check VibeDash for updates. The current screen is still here.</string>
+    <string name="refresh_check_failed">Couldn’t check Wonderframed for updates. The current screen is still here.</string>
     <string name="refresh_failed">Couldn’t refresh. The previous screen is still here.</string>
     <string-array name="refresh_intervals">
         <item>Off</item>
@@ -31,7 +31,7 @@
         <item>Every 24 hours</item>
     </string-array>
     <string name="artwork_controls">Artwork. Tap to show refresh controls.</string>
-    <string name="media_download_failed">VibeDash couldn’t download the artwork. Check Wi-Fi and try again.</string>
+    <string name="media_download_failed">Wonderframed couldn’t download the artwork. Check Wi-Fi and try again.</string>
     <string name="media_decode_failed">This artwork file couldn’t be displayed.</string>
     <string name="app_download_failed">The app could not be downloaded or verified. The previous screen is kept when available.</string>
     <string name="app_script_failed">The app reported a JavaScript error. Ask your assistant to check this release.</string>

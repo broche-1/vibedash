@@ -53,7 +53,7 @@ DEPLOYMENT_FAILURES = {
     "media_decode": "The tablet could not play or display the artwork",
     "app_download": "The tablet could not verify the app download",
     "app_script_error": "The app reported a JavaScript error",
-    "app_runtime_unsupported": "Update VibeDash or Android System WebView for this app",
+    "app_runtime_unsupported": "Update Wonderframed or Android System WebView for this app",
     "load_timeout": "The page did not become visible in time",
 }
 
@@ -380,10 +380,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 raise ValueError("The screen changed. Review its current deployment before assigning this app.")
             target = interactive.runtime(db, device_id)
             if not target or not target.get("managed_apps_v1"):
-                raise ValueError("Update and open VibeDash on the tablet before assigning managed apps.")
+                raise ValueError("Update and open Wonderframed on the tablet before assigning managed apps.")
             app_version = target.get("vibedash_version", "")
             if not re.fullmatch(r"[0-9]+[.][0-9]+[.][0-9]+", app_version) or tuple(map(int, app_version.split("."))) < (0, 2, 1):
-                raise ValueError("Update and open VibeDash 0.2.1 or newer; earlier builds cannot download streamed app packages reliably.")
+                raise ValueError("Update and open Wonderframed 0.2.1 or newer; earlier builds cannot download streamed app packages reliably.")
             version = target.get("webview_version", "").split(".")[0]
             if not version.isdigit() or int(version) < interactive.MIN_WEBVIEW_MAJOR:
                 raise ValueError("Update Android System WebView to version 120 or newer.")
@@ -405,7 +405,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         def publish_media(self, identifier):
             token = self.bearer_token()
             if token is None:
-                self.send_json(401, {"error": "A VibeDash agent credential is required."})
+                self.send_json(401, {"error": "A Wonderframed agent credential is required."})
                 return
             digest = token_hash(token)
             with closing(connect(path)) as db:
@@ -726,7 +726,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 db.execute("BEGIN IMMEDIATE" if start else "BEGIN")
                 connection = agent_connect.find(db, identifier, int(time.time()))
                 if connection is None:
-                    status, payload = 404, {"error": "Setup link expired. Ask for a new link in VibeDash."}
+                    status, payload = 404, {"error": "Setup link expired. Ask for a new link in Wonderframed."}
                 elif start:
                     try:
                         code = agent_connect.request(db, connection, identifier, token_hash(token))
@@ -739,14 +739,14 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             status, payload = 200, {"status": "awaiting_approval", "approval_code": code}
                 elif token is None:
                     status, payload = 200, {
-                        "service": "VibeDash",
+                        "service": "Wonderframed",
                         "setup": [
                             "Generate a fresh credential from 32 cryptographically random bytes, base64url without padding (for example Python secrets.token_urlsafe(32)). Keep it in your private credential store or runtime. Never print it in chat.",
                             f"POST {self.path}/start on this HTTPS origin with Authorization: Bearer <credential> and an empty body.",
-                            "Tell the user the six-digit approval_code and ask them to enter it on the VibeDash setup screen. Wait for approval.",
-                            f"Poll GET {self.path} with the same bearer credential, at most every 5 seconds. When status is connected, the same credential can use GET /v1/agent/device and the VibeDash deployment API on this origin.",
+                            "Tell the user the six-digit approval_code and ask them to enter it on the Wonderframed setup screen. Wait for approval.",
+                            f"Poll GET {self.path} with the same bearer credential, at most every 5 seconds. When status is connected, the same credential can use GET /v1/agent/device and the Wonderframed deployment API on this origin.",
                             "Confirm you are connected before proposing a first dashboard. Ask the user what would help in this room and obtain approval before replacing a page.",
-                            "Read the agent guide before building or publishing. Discover GET /v1/agent/capabilities. Configure tiles and optional protection through the agent API; the portal is a fallback. Ask for an owner-chosen PIN only if none exists and protection is requested; never echo it. Unlock protected tiles with the native tablet keypad. Self-contained interactive apps use POST /v1/agent/apps for candidate upload and POST /v1/agent/apps/{release_id}/assign after preview approval; no hosting account is needed. Apps needing network access require standalone HTTPS hosting. Never assign assistant share/preview wrappers. Check the target Android WebView and verify the actual task inside VibeDash; active status only confirms the outer page opened.",
+                            "Read the agent guide before building or publishing. Discover GET /v1/agent/capabilities. Configure tiles and optional protection through the agent API; the portal is a fallback. Ask for an owner-chosen PIN only if none exists and protection is requested; never echo it. Unlock protected tiles with the native tablet keypad. Self-contained interactive apps use POST /v1/agent/apps for candidate upload and POST /v1/agent/apps/{release_id}/assign after preview approval; no hosting account is needed. Apps needing network access require standalone HTTPS hosting. Never assign assistant share/preview wrappers. Check the target Android WebView and verify the actual task inside Wonderframed; active status only confirms the outer page opened.",
                         ],
                         "capabilities_url": "/v1/agent/capabilities",
                         "agent_guide": "https://vibedash-phi.vercel.app/agent-guide",
@@ -939,7 +939,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 if hmac.compare_digest(decoded, expected_login):
                     return portal_auth.PortalAccount(None, csrf)
             self.send_response(401)
-            self.send_header("WWW-Authenticate", 'Basic realm="VibeDash", charset="UTF-8"')
+            self.send_header("WWW-Authenticate", 'Basic realm="Wonderframed", charset="UTF-8"')
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", "0")
             self.end_headers()
@@ -1069,8 +1069,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.starter_page(connection.device_name, f"{name} is connected", connection.provider)
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
-            prompt = ("Please connect to my VibeDash screen using this setup link: " + share
-                      + "\nRead the supplied agent guide before building or publishing. For self-contained interactive apps, prefer VibeDash managed app publishing (candidate upload, private preview, then approved assignment), with no separate hosting account. Discover capabilities first. Handle setup and tile configuration through the agent API wherever supported; use the portal only as a fallback. When asked to protect a tile, ask for an owner-chosen six-digit PIN only if none exists, never echo it, and use the native tablet keypad for unlocking. Never deploy an assistant share/preview wrapper. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
+            prompt = ("Please connect to my Wonderframed screen using this setup link: " + share
+                      + "\nRead the supplied agent guide before building or publishing. For self-contained interactive apps, prefer Wonderframed managed app publishing (candidate upload, private preview, then approved assignment), with no separate hosting account. Discover capabilities first. Handle setup and tile configuration through the agent API wherever supported; use the portal only as a fallback. When asked to protect a tile, ask for an owner-chosen six-digit PIN only if none exists, never echo it, and use the native tablet keypad for unlocking. Never deploy an assistant share/preview wrapper. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
             template = Template((portal_files / "connect.html").read_text(encoding="utf-8"))
             page = template.substitute(
                 title=f"Connect {escape(name)}", assistant=escape(name),

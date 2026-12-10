@@ -169,7 +169,7 @@ class HandlerMixin:
     def launcher_enable(self, db, device_id):
         target = db.execute('SELECT runtime FROM device_runtimes WHERE device_id=?',(device_id,)).fetchone()
         if not target or not json.loads(target[0]).get('launcher_v1'):
-            raise ValueError('Update and open VibeDash 0.3.0 or newer before enabling the launcher.')
+            raise ValueError('Update and open Wonderframed 0.3.0 or newer before enabling the launcher.')
         if settings(db,device_id)[0]: return
         current = db.execute("""SELECT d.id FROM device_heartbeats h JOIN deployments d ON d.device_id=h.device_id AND d.id=h.displayed_id
             WHERE h.device_id=? AND d.status='active'""",(device_id,)).fetchone()
@@ -227,7 +227,7 @@ class HandlerMixin:
                          f'<label>Category<select name="kind">{options}</select></label><label>Order<input name="position" type="number" min="0" max="9999" value="{item["position"]}" required></label>'
                          f'<label class="confirmation"><input type="checkbox" name="hidden" value="yes" {"checked" if item["hidden"] else ""}> Hide this tile</label>'
                          f'<label class="confirmation"><input type="checkbox" name="requires_pin" value="yes" {"checked" if item["requires_pin"] else ""}> Ask for the tablet PIN when opening</label>'
-                         '<p>PIN protection controls opening in VibeDash. It does not make an underlying public website private or lock Android itself.</p><button>Save tile</button>'
+                         '<p>PIN protection controls opening in Wonderframed. It does not make an underlying public website private or lock Android itself.</p><button>Save tile</button>'
                          f'<button name="remove" value="yes">Remove tile</button></form>')
             releases = db.execute('SELECT id,url,status FROM deployments WHERE device_id=? AND status!="deleted" ORDER BY rowid DESC LIMIT 50', (device_id,)).fetchall()
             choices = ''.join(f'<option value="{row[0]}">{escape(row[1])} · {escape(row[2])}</option>' for row in releases)
@@ -236,7 +236,7 @@ class HandlerMixin:
                          '<h2>Add an approved experience</h2><label>Release<select name="deployment_id">'+choices+'</select></label>'
                          '<label>Tile name<input name="title" maxlength="60" required></label><label>Category<select name="kind">'+''.join(f'<option>{kind}</option>' for kind in KINDS)+'</select></label><button>Add to Home</button></form>')
             page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-                    '<title>Family launcher · VibeDash</title><link rel="stylesheet" href="/portal/home.css"><link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png"><link rel="icon" href="/icons/favicon.ico" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="apple-mobile-web-app-title" content="Wonderframed"><meta name="theme-color" content="#21182f"></head><body><main>'
+                    '<title>Family launcher · Wonderframed</title><link rel="stylesheet" href="/portal/home.css"><link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png"><link rel="icon" href="/icons/favicon.ico" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="apple-mobile-web-app-title" content="Wonderframed"><meta name="theme-color" content="#21182f"></head><body><main>'
                     '<header class="topbar"><a href="/portal">My tablets</a></header>'+body+'</main></body></html>')
         self.send_body(200,'text/html; charset=utf-8',page.encode())
 

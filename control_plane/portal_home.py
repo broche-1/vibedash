@@ -154,7 +154,7 @@ def device_card(handler, db, account, info):
     if health['last_seen']: body += f'<p>Last check-in: <time datetime="{health["last_seen"]}">{health["last_seen"]}</time></p>'
     if runtime:
         import json
-        r=json.loads(runtime[0]);body += f'<p>VibeDash {esc(r.get("vibedash_version","unknown"))} · Android API {r.get("android_sdk","unknown")} · WebView {esc(r.get("webview_version","unknown"))}</p>'
+        r=json.loads(runtime[0]);body += f'<p>Wonderframed {esc(r.get("vibedash_version","unknown"))} · Android API {r.get("android_sdk","unknown")} · WebView {esc(r.get("webview_version","unknown"))}</p>'
     body += f'<p>Tablet ID: <code>{esc(device_id)}</code></p>'
     if current: body += f'<p>Latest deployment: {esc(current["status"])} · <code>{esc(current["id"])}</code></p><p>Assigned source: <code>{esc(current["url"])}</code></p>'
     if reported: body += f'<p>Last reported source: <code>{esc(reported["url"])}</code></p>'

@@ -13,3 +13,7 @@
 .prompt-example blockquote+.prompt-label{margin-top:1rem;padding-top:1rem;border-top:1px solid var(--line)}
 
 @media(min-width:761px){.cards{grid-template-columns:repeat(2,minmax(0,1fr))}}
+
+/* Shared wooden-frame identity; keep asset backgrounds dark and full bleed. */
+.brand-icon{display:inline-block;width:2.5rem;height:2.5rem;object-fit:cover;border-radius:.6rem;vertical-align:middle;margin-right:.45rem}
+.cta-spark{display:block;width:4.5rem;height:4.5rem;border-radius:1rem;margin:0 auto 1rem}

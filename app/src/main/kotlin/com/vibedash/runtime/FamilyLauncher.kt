@@ -156,7 +156,7 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
                 contentDescription = "Portal QR code"
             }, LinearLayout.LayoutParams(size,size))
             addView(TextView(activity).apply {
-                text = "Scan with your phone’s camera to open your VibeDash portal."
+                text = "Scan with your phone’s camera to open your Wonderframed portal."
                 textSize = 16f; gravity = Gravity.CENTER
             })
         }

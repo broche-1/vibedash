@@ -57,7 +57,7 @@ class PackageParser(HTMLParser):
         if tag in ('iframe', 'frame', 'frameset', 'object', 'embed', 'base', 'form'):
             self.errors.add('Remove frames, embeds, base URLs, and forms; this release must be self-contained.')
         if tag == 'meta' and attrs.get('http-equiv', '').lower() in ('refresh', 'content-security-policy'):
-            self.errors.add('Remove refresh and Content-Security-Policy meta tags; VibeDash supplies isolation.')
+            self.errors.add('Remove refresh and Content-Security-Policy meta tags; Wonderframed supplies isolation.')
         if tag == 'script' and (attrs.get('src') or attrs.get('type', '').lower() in ('module', 'importmap')):
             self.errors.add('Use inline classic JavaScript, without external scripts, modules, or import maps.')
         if tag == 'link' and attrs.get('href'):
@@ -466,7 +466,7 @@ class HandlerMixin:
                              '<label><input type="checkbox" name="confirm" value="yes" required> I tested opening, touch, and a complete task on this tablet</label>'
                              '<button>Record task check</button></form></details></article>')
         page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-                '<title>Apps · VibeDash</title><link rel="stylesheet" href="/portal/home.css"><script src="/portal/apps.js" defer></script><link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png"><link rel="icon" href="/icons/favicon.ico" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="apple-mobile-web-app-title" content="Wonderframed"><meta name="theme-color" content="#21182f"></head>'
+                '<title>Apps · Wonderframed</title><link rel="stylesheet" href="/portal/home.css"><script src="/portal/apps.js" defer></script><link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png"><link rel="icon" href="/icons/favicon.ico" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="apple-mobile-web-app-title" content="Wonderframed"><meta name="theme-color" content="#21182f"></head>'
                 '<body><main><header class="topbar"><a href="/portal">My tablets</a>'
                 f'<a href="/portal/apps?{escape(urlencode({"device": device_id}))}">App library</a></header>' + body + '</main></body></html>')
         self.send_body(200, 'text/html; charset=utf-8', page.encode())

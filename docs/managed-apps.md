@@ -18,7 +18,7 @@ Package parsing is an advisory compatibility/dependency check, not a code safety
 
 ## Lifecycle and recovery
 
-Candidates are uploaded without changing the tablet. Assignment requires the reviewed current deployment ID plus a new assignment ID, and a tablet runtime reporting managed-app support, VibeDash 0.2.1+, and WebView 120+. Older VibeDash builds cannot accidentally be assigned a managed app through the supported app flow. Existing external HTTPS, static snapshot, and media routes remain available.
+Candidates are uploaded without changing the tablet. Assignment requires the reviewed current deployment ID plus a new assignment ID, and a tablet runtime reporting managed-app support, Wonderframed 0.2.1+, and WebView 120+. Older Wonderframed builds cannot accidentally be assigned a managed app through the supported app flow. Existing external HTTPS, static snapshot, and media routes remain available.
 
 The current page stays visible while a candidate downloads and renders. A successful candidate becomes active after a nonempty DOM/image/canvas/SVG and visual state check. Inline uncaught/syntax errors during loading reject the candidate; later uncaught errors are reported without claiming task success. This cannot detect all caught errors, infinite loops, visual defects, or application-specific failures. No user source, console messages, or personal data are uploaded in diagnostics; codes identify failure categories.
 
@@ -38,6 +38,6 @@ Roll out the registry before allowing agents to use the new routes, install the 
 
 ## Production transfer regression
 
-The first production deployment exposed a proxy behavior absent from the localhost fixture: Render returned valid JSON using chunked transfer without Content-Length. VibeDash 0.2.0 rejected the missing length before reading the body, reporting `app_download` despite HTTP 200 and a matching package digest. VibeDash 0.2.1 accepts an unknown transport length while enforcing a streaming byte cap, rejects empty/truncated/oversized declared-length responses, and still verifies the app package size and SHA-256 before display. The shared media downloader uses the same bounded copy routine.
+The first production deployment exposed a proxy behavior absent from the localhost fixture: Render returned valid JSON using chunked transfer without Content-Length. Wonderframed 0.2.0 rejected the missing length before reading the body, reporting `app_download` despite HTTP 200 and a matching package digest. Wonderframed 0.2.1 accepts an unknown transport length while enforcing a streaming byte cap, rejects empty/truncated/oversized declared-length responses, and still verifies the app package size and SHA-256 before display. The shared media downloader uses the same bounded copy routine.
 
 Run `:app:testDebugUnitTest` for this regression, and include a real reverse-proxy or chunked/no-Content-Length response in download acceptance. Checking the source endpoint alone does not test the native device download path. Do not remove package integrity checks or infer that an author's game needs changes from this transport failure.
