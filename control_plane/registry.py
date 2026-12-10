@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household
+    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth
 else:
     import agent_connect
     import media
@@ -30,6 +30,7 @@ else:
     import launcher
     import portal_home
     import household
+    import assistant_oauth
 
 token_hash = portal_auth.token_hash
 
@@ -149,6 +150,7 @@ def connect(path):
         interactive.initialize(db)
         launcher.initialize(db)
         household.initialize(db)
+        assistant_oauth.initialize(db)
     return db
 
 
@@ -318,6 +320,7 @@ def revoke_agent_credentials(db, device_id):
     db.execute("DELETE FROM agent_memberships WHERE token_hash IN (SELECT token_hash FROM agent_credentials WHERE device_id=?)",(device_id,))
     db.execute("DELETE FROM agent_credentials WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM assistant_connections WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM assistant_oauth_codes WHERE device_id = ?", (device_id,))
 
 
 def unpair_device(db, device_id):
@@ -344,6 +347,7 @@ def unpair_device(db, device_id):
 def serve(path, host, port, portal_password=None, google_signin=None):
     if portal_password is not None and google_signin is not None:
         raise ValueError("Configure either the bench operator or customer accounts.")
+    assistant_oauth.clients()  # Reject invalid operator callback registration at startup.
     # Media previews can hold a read transaction while streaming to a slow client.
     with closing(connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL").fetchone()
@@ -351,7 +355,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
 
-    class Handler(household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
+    class Handler(assistant_oauth.HandlerMixin, household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
         app_origin = google_signin.origin.rstrip("/") if google_signin else None
         app_hash = staticmethod(token_hash)
         app_failure_label = staticmethod(lambda code: DEPLOYMENT_FAILURES.get(code, "The app could not open"))
@@ -513,6 +517,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.send_error(404)
 
         def do_POST(self):
+            if self.dispatch_assistant_oauth("POST"):
+                return
             if self.dispatch_household("POST"):
                 return
             if self.dispatch_launcher("POST"):
@@ -579,6 +585,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.dispatch_assistant_oauth("GET"):
+                return
             if self.dispatch_household("GET"):
                 return
             if self.dispatch_launcher("GET"):
@@ -741,12 +749,11 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     status, payload = 200, {
                         "service": "Wonderframed",
                         "setup": [
-                            "Generate a fresh credential from 32 cryptographically random bytes, base64url without padding (for example Python secrets.token_urlsafe(32)). Keep it in your private credential store or runtime. Never print it in chat.",
+                            "Legacy runtime flow only: first confirm your platform explicitly supports generating and retaining a credential in its secure vault. If it does not, stop and use the OAuth connector documented at https://vibedash-phi.vercel.app/assistant-auth.md. Never retain raw credentials in chat, memory, files, environment variables, or generated code. With a supported secure vault only, generate 32 cryptographically random bytes encoded as unpadded base64url.",
                             f"POST {self.path}/start on this HTTPS origin with Authorization: Bearer <credential> and an empty body.",
                             "Tell the user the six-digit approval_code and ask them to enter it on the Wonderframed setup screen. Wait for approval.",
                             f"Poll GET {self.path} with the same bearer credential, at most every 5 seconds. When status is connected, the same credential can use GET /v1/agent/device and the Wonderframed deployment API on this origin.",
-                            "Confirm you are connected before proposing a first dashboard. Ask the user what would help in this room and obtain approval before replacing a page.",
-                            "Read the agent guide before building or publishing. Discover GET /v1/agent/capabilities. Configure tiles and optional protection through the agent API; the portal is a fallback. Ask for an owner-chosen PIN only if none exists and protection is requested; never echo it. Unlock protected tiles with the native tablet keypad. Self-contained interactive apps use POST /v1/agent/apps for candidate upload and POST /v1/agent/apps/{release_id}/assign after preview approval; no hosting account is needed. Apps needing network access require standalone HTTPS hosting. Never assign assistant share/preview wrappers. Check the target Android WebView and verify the actual task inside Wonderframed; active status only confirms the outer page opened.",
+                            "Verify the connection with GET /v1/agent/device and report the tablet name. Connection is the only task at this stage; do not publish content or change settings. Read the agent guide when the owner later requests a dashboard.",
                         ],
                         "capabilities_url": "/v1/agent/capabilities",
                         "agent_guide": "https://vibedash-phi.vercel.app/agent-guide",
@@ -923,6 +930,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         return portal_auth.PortalAccount(row[0], token_hash("csrf:" + session))
                 if self.command == "GET":
                     login = (portal_files / "login.html").read_bytes()
+                    if urlsplit(self.path).path == "/oauth/authorize":
+                        field = '<input type="hidden" name="oauth_return" value="' + escape(self.path, quote=True) + '">'
+                        login = login.replace(b'<button>', field.encode() + b'<button>', 1)
                     self.send_body(200, "text/html; charset=utf-8", login, google_login=True)
                 else:
                     self.redirect("/portal")
@@ -1069,8 +1079,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.starter_page(connection.device_name, f"{name} is connected", connection.provider)
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
-            prompt = ("Please connect to my Wonderframed screen using this setup link: " + share
-                      + "\nRead the supplied agent guide before building or publishing. For self-contained interactive apps, prefer Wonderframed managed app publishing (candidate upload, private preview, then approved assignment), with no separate hosting account. Discover capabilities first. Handle setup and tile configuration through the agent API wherever supported; use the portal only as a fallback. When asked to protect a tile, ask for an owner-chosen six-digit PIN only if none exists, never echo it, and use the native tablet keypad for unlocking. Never deploy an assistant share/preview wrapper. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
+            prompt = ("Please connect to my Wonderframed tablet. First read the provider's authentication documentation: "
+                      "https://vibedash-phi.vercel.app/assistant-auth.md\n"
+                      "Use your supported secure connector and credential vault. Prefer OAuth authorization code with S256 PKCE when your client is registered with Wonderframed. "
+                      "If that is unavailable, explain the missing integration capability before proceeding. Do not generate or store a raw credential in chat, memory, files, or code. "
+                      "This legacy setup link is only for runtimes with an explicitly supported secure credential-generation and storage facility: " + share +
+                      "\nComplete connection only, verify it with GET /v1/agent/device, and tell me which tablet is connected. Do not publish content or change settings during setup.")
             template = Template((portal_files / "connect.html").read_text(encoding="utf-8"))
             page = template.substitute(
                 title=f"Connect {escape(name)}", assistant=escape(name),
@@ -1123,6 +1137,17 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             invitation = form.get("invite", "")
             if re.fullmatch(r"[A-Za-z0-9_-]{43}", invitation):
                 pairing_code = "invite:" + invitation
+            oauth_return = form.get("oauth_return", "")
+            if oauth_return.startswith("/oauth/authorize?") and len(oauth_return) <= 4096:
+                try:
+                    values = parse_qs(urlsplit(oauth_return).query, strict_parsing=True, max_num_fields=8)
+                    if any(len(v) != 1 for v in values.values()):
+                        raise ValueError
+                    assistant_oauth.authorization({k: v[0] for k, v in values.items()})
+                except (ValueError, TypeError, KeyError):
+                    self.send_error(400)
+                    return
+                pairing_code = "oauth:" + oauth_return
             with closing(connect(path)) as db, db:
                 pending = portal_auth.start_signin(db, pairing_code, int(time.time()))
             if pending is None:
@@ -1163,7 +1188,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                            (now, token_hash(old_session) if old_session else None))
                 db.execute("INSERT INTO portal_sessions VALUES (?, ?, ?)",
                            (token_hash(session), subject, now + portal_auth.SESSION_SECONDS))
-            location = ("/portal/join#invite=" + pairing_code[7:] if pairing_code and pairing_code.startswith("invite:")
+            location = (pairing_code[6:] if pairing_code and pairing_code.startswith("oauth:/oauth/authorize?")
+                        else "/portal/join#invite=" + pairing_code[7:] if pairing_code and pairing_code.startswith("invite:")
                         else f"/portal#code={pairing_code}" if pairing_code else "/portal")
             self.redirect(location, portal_auth.cookie_header(portal_auth.SIGNIN_COOKIE, "", 0),
                           portal_auth.cookie_header(portal_auth.SESSION_COOKIE, session, portal_auth.SESSION_SECONDS))

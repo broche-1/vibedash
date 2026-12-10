@@ -39,8 +39,9 @@
       <p>Connect this assistant to <strong>$device</strong> so it can choose what shows on the tablet.</p>
     </header>
     <section aria-labelledby="send-heading">
-      <h2 id="send-heading">1. Send the setup link</h2>
-      <p>$instruction Send the setup message below. Your assistant will reply with a six-digit code.</p>
+      <h2 id="send-heading">1. Connect your assistant securely</h2>
+      <p>Your assistant needs a supported secure connector. Read the <a href="https://vibedash-phi.vercel.app/assistant-auth.md" target="_blank" rel="noopener noreferrer">connection requirements</a>. If it cannot store credentials securely, stop here; do not paste a secret into chat. OAuth connectors ask you to approve tablet access in your browser.</p>
+      <p>$instruction Send the setup message below. Your assistant will check whether it supports a connection. Only supported legacy runtimes reply with a six-digit code.</p>
       <div class="actions">
         <button type="button" id="copy-setup">Copy setup message</button>
         $launch
@@ -52,8 +53,8 @@
       </details>
     </section>
     <section aria-labelledby="approve-heading">
-      <h2 id="approve-heading">2. Enter the code from your assistant</h2>
-      <p>Enter the code only if it came from the assistant you meant to connect.</p>
+      <h2 id="approve-heading">2. Legacy connection approval</h2>
+      <p>Use this step only if your assistant supports the legacy secure runtime flow. OAuth connections do not use this code. Enter a code only if it came from the assistant you meant to connect.</p>
       $message
       <form method="post" action="/portal/assistant/approve">
         <input type="hidden" name="csrf" value="$csrf">
