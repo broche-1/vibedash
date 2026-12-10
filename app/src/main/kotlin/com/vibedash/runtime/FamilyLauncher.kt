@@ -124,7 +124,7 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
                 val cached = (app != null && activity.filesDir.resolve("apps/$key/$app.json").isFile) ||
                     (media != null && activity.cacheDir.resolve("media/$key/$media").isFile)
                 addView(Button(activity).apply {
-                    text = item.getString("title") + (if (item.getBoolean("requires_pin")) "  ·  Parent PIN" else "") +
+                    text = item.getString("title") + (if (item.getBoolean("requires_pin")) "  ·  Tablet PIN" else "") +
                         "\n" + item.getString("kind").replaceFirstChar { it.uppercase() } + "  ·  " + (if (cached) "Saved on this tablet" else "Needs internet to open")
                     textSize = 22f; isAllCaps = false; gravity = Gravity.START or Gravity.CENTER_VERTICAL
                     minHeight = 112
@@ -172,13 +172,13 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
         var busy = false
         var session: AlertDialog? = null
         val content = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL; setPadding(24,16,24,16) }
-        val message = TextView(activity).apply { text = "Enter parent PIN"; textSize = 22f; gravity = Gravity.CENTER }
+        val message = TextView(activity).apply { text = "Enter tablet PIN"; textSize = 22f; gravity = Gravity.CENTER }
         content.addView(message)
         val pad = LinearLayout(activity).apply { orientation = LinearLayout.VERTICAL }
         content.addView(pad)
         fun update() {
             val remaining = prefs.getLong("$key:until",0) - System.currentTimeMillis()
-            message.text = if (remaining > 0) "Try again in ${(remaining+999)/1000} seconds" else if (entered.isEmpty()) "Enter parent PIN" else "●".repeat(entered.length)
+            message.text = if (remaining > 0) "Try again in ${(remaining+999)/1000} seconds" else if (entered.isEmpty()) "Enter tablet PIN" else "●".repeat(entered.length)
         }
         listOf(listOf("1","2","3"),listOf("4","5","6"),listOf("7","8","9"),listOf("Clear","0","⌫")).forEach { row ->
             pad.addView(LinearLayout(activity).apply {

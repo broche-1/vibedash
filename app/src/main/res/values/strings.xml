@@ -1,5 +1,5 @@
 <resources>
-    <string name="app_name">VibeDash</string>
+    <string name="app_name">Wonderframed</string>
     <string name="load_failed">VibeDash couldn’t load the page. Check Wi-Fi and try again.</string>
     <string name="renderer_exited">The page stopped unexpectedly.</string>
     <string name="redirect_blocked">This page redirects to a different site. Assign the final HTTPS URL.</string>

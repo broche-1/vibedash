@@ -26,17 +26,17 @@ See [Android prototype updates](docs/android-prototype-updates.md) for GitHub Re
 
 ## Shared household access
 
-A tablet can belong to up to eight parents using separate Google accounts. Existing single-owner records migrate in place. Invite another parent through the connected agent (`GET/POST /v1/agent/household`) or **Access & removal → Parents & household access**. Invitations grant equal management access, expire after 24 hours, are single-use, and require an explicit accept after sign-in. Links contain no tablet credential; invitation records store token hashes. The short-lived Google sign-in handoff preserves the invitation until the recipient can accept it.
+A tablet can belong to up to eight household members using separate Google accounts. Existing single-owner records migrate in place. Invite another household member through the connected agent (`GET/POST /v1/agent/household`) or **Access & removal → Household members & access**. Invitations grant equal management access, expire after 24 hours, are single-use, and require an explicit accept after sign-in. Links contain no tablet credential; invitation records store token hashes. The short-lived Google sign-in handoff preserves the invitation until the recipient can accept it.
 
-Removing a parent revokes their attributed agent credentials and pending invitations without changing the screen, library, PIN, or other parents. The final parent cannot leave without explicitly unpairing the tablet. Unpairing affects every parent. See the [agent guide](public/agent-guide.md#share-a-tablet-with-another-parent) for the authorized invitation workflow.
+Removing a household member revokes their attributed agent credentials and pending invitations without changing the screen, library, PIN, or other household members. The final household member cannot leave without explicitly unpairing the tablet. Unpairing affects every household member. See the [agent guide](public/agent-guide.md#share-a-tablet-with-another-household-member) for the authorized invitation workflow.
 
-## Family launcher and parent PIN
+## Family launcher and tablet PIN
 
-VibeDash 0.3.0 adds an opt-in native Home screen with up to 32 experience tiles and optional six-digit parent PIN protection. Agents configure it through `GET/POST /v1/agent/launcher`; the [agent guide](public/agent-guide.md#configure-the-family-launcher-through-an-agent) documents fields, capabilities, and authorization. The portal’s Family launcher page is a fallback. No PIN is set by default.
+VibeDash 0.3.0 adds an opt-in native Home screen with up to 32 experience tiles and optional six-digit tablet PIN protection. Agents configure it through `GET/POST /v1/agent/launcher`; the [agent guide](public/agent-guide.md#configure-the-family-launcher-through-an-agent) documents fields, capabilities, and authorization. The portal’s Family launcher page is a fallback. No PIN is set by default.
 
 Home also includes a small portal QR code in the top-right corner; tap it to enlarge, then scan with a phone. It opens the ordinary sign-in portal and contains no credentials or PIN.
 
-Selecting a protected tile opens a native keypad. Home, backgrounding, and restart relock it. Offline manifest and PIN verifier are encrypted with Android Keystore; neither enters a WebView. Five failed attempts begin an increasing cooldown. Protection is a parental gate within VibeDash, not an Android kiosk lock or authentication for a public website. Remote protection changes apply when the tablet reconnects and syncs.
+Selecting a protected tile opens a native keypad. Home, backgrounding, and restart relock it. Offline manifest and PIN verifier are encrypted with Android Keystore; neither enters a WebView. Five failed attempts begin an increasing cooldown. Protection is a tablet access gate within VibeDash, not an Android kiosk lock or authentication for a public website. Remote protection changes apply when the tablet reconnects and syncs.
 
 The launcher always starts on Home, keeps a native Home control visible, and preserves lock settings across updates with the same managed `app_id`. Previously downloaded managed apps and media reopen offline. A hosted page still needs connectivity. Games should checkpoint local saves before Home closes their WebView.
 
@@ -187,6 +187,8 @@ The portal shows the current deployment status and offers **Restore previous pag
 Rollback queues the previous HTTPS URL. The hosting provider must still serve that version at the same URL. A failed deployment stays in history.
 
 ## Physical tablet checks
+
+Memory-sensitive changes should also follow [memory efficiency and 2GB viability](docs/memory-efficiency.md). This defines the engineering principles and qualification checklist; 2GB operation has not been validated.
 
 - Record the Android build and active WebView provider/version before testing (`adb shell dumpsys webviewupdate`). Update stale WebView through an official supported channel, then restart VibeDash and confirm the selected version. Development Chromium providers are for emulator testing, not household release guidance.
 - Test the exact standalone deployment URL in VibeDash; share wrappers can appear active while an inner app fails. Check console errors and a screenshot, then complete a real interaction. Do not use desktop-only success as Android validation.

@@ -1,0 +1,24 @@
+{
+  "id": "/portal",
+  "name": "Wonderframed",
+  "short_name": "Wonderframed",
+  "start_url": "/portal",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7f6ef",
+  "theme_color": "#21182f",
+  "icons": [
+    {
+      "src": "/icons/portal-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/icons/portal-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}

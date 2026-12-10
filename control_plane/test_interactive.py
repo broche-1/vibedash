@@ -33,6 +33,24 @@ class InteractiveTests(unittest.TestCase):
         self.identifier = 'a' * 32
         self.payload = {'id': self.identifier, 'title': 'Breakfast', 'html': HTML}
 
+    def test_install_icons_are_public_and_portal_manifest_opens_management(self):
+        self.configure()
+        for size in (32, 180, 192, 512):
+            status, headers, body = self.http('GET', f'/icons/portal-{size}.png')
+            self.assertEqual(status, 200)
+            self.assertIn(b'image/png', headers)
+            self.assertTrue(body.startswith(b'\x89PNG\r\n\x1a\n'))
+        status, _, body = self.http('GET', '/site.webmanifest')
+        self.assertEqual(status, 200)
+        manifest = json.loads(body)
+        self.assertEqual(manifest['name'], 'Wonderframed')
+        self.assertEqual(manifest['start_url'], '/portal')
+        self.assertEqual(self.http('GET', '/icons/not-an-asset.png')[0], 404)
+        status, headers, body = self.http('GET', '/portal')
+        self.assertEqual(status, 200)
+        self.assertIn(b'apple-touch-icon', body)
+        self.assertIn(b"manifest-src 'self'", headers)
+
     def upload(self, payload=None, agent=None):
         status, _, body = self.http('POST', '/v1/agent/apps', f'Bearer {agent or self.agent}', data=payload or self.payload)
         return status, json.loads(body)

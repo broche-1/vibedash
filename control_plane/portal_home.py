@@ -101,7 +101,7 @@ def device_card(handler, db, account, info):
             else:
                 body += f'''<details class="request-composer"><summary class="button">Ask your assistant for a change <span aria-hidden="true">↗</span></summary><div class="request-content">
               <label>What would you like to change?<textarea data-change rows="3" placeholder="Add a dinner board, change a game, or protect a dashboard…"></textarea></label>
-              <div class="request-examples" aria-label="Example requests"><button type="button" data-suggestion="Add a dinner board to this tablet.">Add a dinner board</button><button type="button" data-suggestion="Help me protect a dashboard with the tablet’s parent PIN. Ask which dashboard if needed.">Protect a dashboard</button><button type="button" data-suggestion="Help me change the experiences available on Home.">Change Home</button></div>
+              <div class="request-examples" aria-label="Example requests"><button type="button" data-suggestion="Add a dinner board to this tablet.">Add a dinner board</button><button type="button" data-suggestion="Help me protect a dashboard with the tablet’s PIN. Ask which dashboard if needed.">Protect a dashboard</button><button type="button" data-suggestion="Help me change the experiences available on Home.">Change Home</button></div>
               <button type="button" data-copy-change>Copy request</button><p class="handoff-feedback" role="status" aria-live="polite" data-change-feedback>Copy the request, then paste it into your assistant’s chat. Nothing is sent automatically.</p>{launch}
               <details class="manual-copy"><summary>View the full request</summary><textarea data-full-request readonly rows="7" aria-label="Full request for your assistant"></textarea></details>
             </div></details></section>'''
@@ -119,7 +119,7 @@ def device_card(handler, db, account, info):
             _,_,link = describe(handler,db,device_id,release)
             category = {'game':'Game','dashboard':'Dashboard','art':'Artwork','other':'Experience'}.get(item['kind'],'Experience')
             symbol = {'game':'✚','dashboard':'▤','art':'◒','other':'✦'}.get(item['kind'],'✦')
-            tags = ('<span class="item-tag">Parent PIN</span>' if item['requires_pin'] else '') + ('<span class="item-tag">Hidden on tablet</span>' if item['hidden'] else '')
+            tags = ('<span class="item-tag">Tablet PIN</span>' if item['requires_pin'] else '') + ('<span class="item-tag">Hidden on tablet</span>' if item['hidden'] else '')
             body += f'<article class="experience-card"><div class="experience-art {esc(item["kind"])}" aria-hidden="true">{symbol}</div><div class="experience-copy"><p class="eyebrow">{category}</p><h3>{esc(item["title"])}</h3><div class="item-tags">{tags}</div>'
             if link and account.subject is not None: body += f'<a href="{esc(link)}">Preview experience <span aria-hidden="true">↗</span></a>'
             body += '</div></article>'
@@ -133,7 +133,7 @@ def device_card(handler, db, account, info):
     body += '<details class="utility"><summary>Tablet settings</summary><div class="utility-body">'
     body += f'<p><strong>{esc(name)}</strong> · {status}</p>'
     if account.subject is not None:
-        body += f'<p><a href="/portal/launcher?{query}">Home tiles &amp; parent PIN</a></p><p><a href="/portal/apps?{query}">App library &amp; versions</a></p>'
+        body += f'<p><a href="/portal/launcher?{query}">Home tiles &amp; tablet PIN</a></p><p><a href="/portal/apps?{query}">App library &amp; versions</a></p>'
         body += assistant_picker(fields,pending_link,has_agent)
     body += '</div></details>'
     if current and previous:
@@ -160,8 +160,8 @@ def device_card(handler, db, account, info):
     if reported: body += f'<p>Last reported source: <code>{esc(reported["url"])}</code></p>'
     body += '</div></details>'
     if account.subject is not None:
-        body += f'''<details class="utility access-settings"><summary>Access &amp; removal</summary><div class="utility-body"><p><a href="/portal/household?{query}">Parents &amp; household access</a></p><p>These controls affect who can update this tablet.</p><details><summary>Advanced agent credentials</summary><form method="post" action="/portal/grant">{fields}<button>Create agent token</button></form><form method="post" action="/portal/revoke">{fields}<button class="button-secondary">Revoke all agent tokens</button></form></details>
-          <div class="danger-zone"><h3>Remove this tablet</h3><p>Unpairing removes this tablet for every parent, including its assignment history and assistant connections. To leave individually, use Parents &amp; household access.</p><form method="post" action="/portal/unpair">{fields}<label class="confirmation"><input type="checkbox" name="confirm" value="yes" required> Remove this tablet, its assignment history, and its agent tokens</label><button class="button-danger">Unpair tablet</button></form></div></div></details>'''
+        body += f'''<details class="utility access-settings"><summary>Access &amp; removal</summary><div class="utility-body"><p><a href="/portal/household?{query}">Household members &amp; access</a></p><p>These controls affect who can update this tablet.</p><details><summary>Advanced agent credentials</summary><form method="post" action="/portal/grant">{fields}<button>Create agent token</button></form><form method="post" action="/portal/revoke">{fields}<button class="button-secondary">Revoke all agent tokens</button></form></details>
+          <div class="danger-zone"><h3>Remove this tablet</h3><p>Unpairing removes this tablet for every household member, including its assignment history and assistant connections. To leave individually, use Household members &amp; access.</p><form method="post" action="/portal/unpair">{fields}<label class="confirmation"><input type="checkbox" name="confirm" value="yes" required> Remove this tablet, its assignment history, and its agent tokens</label><button class="button-danger">Unpair tablet</button></form></div></div></details>'''
     return body + '</section></article>'
 
 
