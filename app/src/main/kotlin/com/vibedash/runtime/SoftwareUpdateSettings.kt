@@ -144,7 +144,7 @@ internal class SoftwareUpdateSettings(private val host: Activity, private val en
         val release = available ?: return
         if (busy || closed || installerFile != null) return
         if (!host.packageManager.canRequestPackageInstalls()) {
-            status = "Allow installs from VibeDash in Android Settings, then return and try again."
+            status = "Allow installs from Wonderframed in Android Settings, then return and try again."
             render()
             runCatching {
                 host.startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:${host.packageName}")))
@@ -184,7 +184,7 @@ internal class SoftwareUpdateSettings(private val host: Activity, private val en
             val uri = FileProvider.getUriForFile(host, "${host.packageName}.updates", file)
             val intent = Intent(Intent.ACTION_INSTALL_PACKAGE).apply {
                 data = uri
-                clipData = ClipData.newRawUri("VibeDash update", uri)
+                clipData = ClipData.newRawUri("Wonderframed update", uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
                 putExtra(Intent.EXTRA_RETURN_RESULT, true)
             }

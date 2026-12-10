@@ -1,6 +1,6 @@
-# VibeDash Android prototype
+# Wonderframed Android prototype
 
-VibeDash is a native Android runtime that displays hosted HTTPS apps on a tablet. The prototype uses Wikipedia’s Calendar article as a temporary page for checking touch, scrolling, and rotation.
+Wonderframed is a native Android runtime that displays hosted HTTPS apps on a tablet. The prototype uses Wikipedia’s Calendar article as a temporary page for checking touch, scrolling, and rotation.
 
 Agents building a dashboard should start with the [household dashboard agent guide](public/agent-guide.md). It’s also [available on Vercel](https://vibedash-phi.vercel.app/agent-guide) for cloud agents.
 
@@ -13,7 +13,7 @@ gradle :app:assembleDebug
 adb install -r app/build/outputs/apk/debug/app-debug.apk
 ```
 
-Open **VibeDash** from the launcher on an Android 11 or newer device. Use a stock tablet for the physical smoke test.
+Open **Wonderframed** from the launcher on an Android 11 or newer device. Use a stock tablet for the physical smoke test.
 
 - Check that the article fills the screen, scrolling and same-origin links respond to touch, and the display remains awake while the app is foregrounded.
 - Rotate the tablet and verify the page still renders.
@@ -32,11 +32,11 @@ Removing a household member revokes their attributed agent credentials and pendi
 
 ## Family launcher and tablet PIN
 
-VibeDash 0.3.0 adds an opt-in native Home screen with up to 32 experience tiles and optional six-digit tablet PIN protection. Agents configure it through `GET/POST /v1/agent/launcher`; the [agent guide](public/agent-guide.md#configure-the-family-launcher-through-an-agent) documents fields, capabilities, and authorization. The portal’s Family launcher page is a fallback. No PIN is set by default.
+Wonderframed 0.3.0 adds an opt-in native Home screen with up to 32 experience tiles and optional six-digit tablet PIN protection. Agents configure it through `GET/POST /v1/agent/launcher`; the [agent guide](public/agent-guide.md#configure-the-family-launcher-through-an-agent) documents fields, capabilities, and authorization. The portal’s Family launcher page is a fallback. No PIN is set by default.
 
 Home also includes a small portal QR code in the top-right corner; tap it to enlarge, then scan with a phone. It opens the ordinary sign-in portal and contains no credentials or PIN.
 
-Selecting a protected tile opens a native keypad. Home, backgrounding, and restart relock it. Offline manifest and PIN verifier are encrypted with Android Keystore; neither enters a WebView. Five failed attempts begin an increasing cooldown. Protection is a tablet access gate within VibeDash, not an Android kiosk lock or authentication for a public website. Remote protection changes apply when the tablet reconnects and syncs.
+Selecting a protected tile opens a native keypad. Home, backgrounding, and restart relock it. Offline manifest and PIN verifier are encrypted with Android Keystore; neither enters a WebView. Five failed attempts begin an increasing cooldown. Protection is a tablet access gate within Wonderframed, not an Android kiosk lock or authentication for a public website. Remote protection changes apply when the tablet reconnects and syncs.
 
 The launcher always starts on Home, keeps a native Home control visible, and preserves lock settings across updates with the same managed `app_id`. Previously downloaded managed apps and media reopen offline. A hosted page still needs connectivity. Games should checkpoint local saves before Home closes their WebView.
 
@@ -61,7 +61,7 @@ printf '%s\n' '{"registry":"https://registry.example.com"}' |
     adb shell -T 'run-as com.vibedash.runtime sh -c "cat > files/device.json"'
 ```
 
-Replace the example origin before running the command. Relaunch VibeDash and scan the QR code with a phone. Sign in as **operator** using the printed password. The portal fills in the pairing code from the QR link. Enter a device name and select **Pair tablet**, then enter an HTTPS URL under the new tablet and select **Assign page**.
+Replace the example origin before running the command. Relaunch Wonderframed and scan the QR code with a phone. Sign in as **operator** using the printed password. The portal fills in the pairing code from the QR link. Enter a device name and select **Pair tablet**, then enter an HTTPS URL under the new tablet and select **Assign page**.
 
 You can also open `/portal` on the same HTTPS origin and type the displayed code. The code expires after 10 minutes and can be claimed once. The app shows a fresh code after expiry when it can reach the registry. Existing debug configs with an explicit token still work.
 
@@ -69,11 +69,11 @@ The app polls immediately when opened and waits 15 seconds between subsequent po
 
 ### Refresh the screen
 
-Tap **Refresh** on the tablet to check VibeDash for an assignment and reload the current hosted page if its assignment has not changed. For a VibeDash-published snapshot, Refresh checks for a newer published version. Source collection still belongs to the process that publishes that snapshot.
+Tap **Refresh** on the tablet to check Wonderframed for an assignment and reload the current hosted page if its assignment has not changed. For a Wonderframed-published snapshot, Refresh checks for a newer published version. Source collection still belongs to the process that publishes that snapshot.
 
-For hosted pages, **Auto-refresh** can reload the page every minute, every 5 or 15 minutes, hourly, or every 24 hours while the app is open. The setting is off by default and saved for that dashboard URL on that tablet. VibeDash keeps the working page visible if a refresh fails. A reload does not verify that an upstream source has newer data.
+For hosted pages, **Auto-refresh** can reload the page every minute, every 5 or 15 minutes, hourly, or every 24 hours while the app is open. The setting is off by default and saved for that dashboard URL on that tablet. Wonderframed keeps the working page visible if a refresh fails. A reload does not verify that an upstream source has newer data.
 
-When a page is already visible, Android keeps it on screen and interactive while the update loads. A failed update leaves that page in place and reports the new deployment as failed. After an app restart, VibeDash tries the last confirmed URL first. The hosted page must still be reachable to reload it.
+When a page is already visible, Android keeps it on screen and interactive while the update loads. A failed update leaves that page in place and reports the new deployment as failed. After an app restart, Wonderframed tries the last confirmed URL first. The hosted page must still be reachable to reload it.
 
 For CLI-only operation, start the registry without `VIBEDASH_PORTAL_PASSWORD` and use `claim YOUR_CODE kitchen` and `assign kitchen https://en.wikipedia.org/wiki/Calendar` with `registry.py`.
 
@@ -84,7 +84,7 @@ Use a single HTTPS registry instance with a persistent disk. The [Render Bluepri
 1. Choose the registry’s public HTTPS origin. Create a Google OAuth web client and register its exact callback URL as `https://<registry-host>/portal/callback`.
 2. Set `VIBEDASH_PUBLIC_ORIGIN`, `VIBEDASH_GOOGLE_CLIENT_ID`, and `VIBEDASH_GOOGLE_CLIENT_SECRET` on the registry. Leave `VIBEDASH_PORTAL_PASSWORD` unset for customer accounts. Keep the OAuth secret in the host’s environment settings.
 3. Build the tablet app with its registry origin. For a local test build, use `gradle :app:assembleDebug -PvibedashRegistryOrigin=https://<registry-host>`. Use that same Gradle property when building the signed release bundle for distribution.
-4. Open VibeDash on a fresh install. Scan its QR code with the phone’s camera, sign in with Google, and name the tablet. Choose your assistant, share the setup message with it, then enter the six-digit code it gives you. Each Google account sees its own tablets. Under **Device access**, the owner can issue or revoke agent tokens or unpair the device.
+4. Open Wonderframed on a fresh install. Scan its QR code with the phone’s camera, sign in with Google, and name the tablet. Choose your assistant, share the setup message with it, then enter the six-digit code it gives you. Each Google account sees its own tablets. Under **Device access**, the owner can issue or revoke agent tokens or unpair the device.
 
 Unpairing permanently invalidates the old tablet credential and removes the tablet’s assignments and agent tokens. When the app next reaches the registry, it clears the old assignment and generates a fresh pairing identity. The bench operator mode and manually provisioned debug builds remain available for development.
 
@@ -122,13 +122,13 @@ curl -fsS --upload-file portrait.mp4 \
   -H 'Content-Type: video/mp4' "$REGISTRY/v1/agent/media/$deployment_id"
 ```
 
-Use `PUT` with the binary file, its `Content-Type`, and `Content-Length`. Supported files are JPEG, PNG, WebP, and MP4 up to 24 MiB per release. Use a short H.264 MP4 for reliable playback across supported devices. The Android player loops video silently and fits it to the screen. JPEG, PNG, and WebP display as still artwork. Tap the artwork to reveal the refresh controls. Use a new deployment ID for a new file, and resend the identical file and ID on a retry. The tablet can use its private cached media after a restart. Unpairing removes that tablet's media from VibeDash.
+Use `PUT` with the binary file, its `Content-Type`, and `Content-Length`. Supported files are JPEG, PNG, WebP, and MP4 up to 24 MiB per release. Use a short H.264 MP4 for reliable playback across supported devices. The Android player loops video silently and fits it to the screen. JPEG, PNG, and WebP display as still artwork. Tap the artwork to reveal the refresh controls. Use a new deployment ID for a new file, and resend the identical file and ID on a retry. The tablet can use its private cached media after a restart. Unpairing removes that tablet's media from Wonderframed.
 
 This route is available directly on the customer registry, which stores the media on its persistent disk. Use the updated Android app to play it. As with other releases, poll `GET /v1/agent/deployments/{id}` and confirm the same ID is reported on screen. The player confirms a video only after it renders a frame. If decoding or download fails during a new assignment, the previous screen stays visible. The signed-in portal previews the artwork the tablet last reported.
 
 ### Publish a managed interactive app
 
-VibeDash can host a self-contained interactive app without a separate hosting account. This route requires VibeDash 0.2.1 or newer reporting `managed_apps_v1`, and WebView 120+. Version 0.2.1 fixes downloads behind proxies that stream without Content-Length. It does not change the static HTML publisher or allow scripts on the portal origin.
+Wonderframed can host a self-contained interactive app without a separate hosting account. This route requires Wonderframed 0.2.1 or newer reporting `managed_apps_v1`, and WebView 120+. Version 0.2.1 fixes downloads behind proxies that stream without Content-Length. It does not change the static HTML publisher or allow scripts on the portal origin.
 
 1. `GET /v1/agent/capabilities` with the connected agent bearer credential to discover limits and the latest reported Android/WebView version.
 2. `POST /v1/agent/apps` with JSON `{ "id": "<release-id>", "app_id": "<stable-app-id>", "title": "Breakfast", "html": "<!doctype html>..." }`. IDs are 32 lowercase hex characters; `app_id` defaults to `id` for a new app. HTML is limited to 1 MiB UTF-8; JSON to 2 MiB. Include an explicit body, inline classic JavaScript/CSS, and data-URL assets. No network, external dependencies, modules, frames, forms, workers, downloads, or navigation. Reuse `app_id` across versions to preserve local saves.
@@ -145,7 +145,7 @@ The verified current/previous packages are retained in private files for offline
 
 ### Assign an existing HTTPS app
 
-For self-contained interactive apps, prefer the managed route above. For externally hosted interactive apps, assign a standalone app release rather than an assistant sharing, preview, or editor page. Follow the [runtime compatibility checklist](public/agent-guide.md#check-runtime-compatibility-before-publishing). Check the actual Android WebView version, final URL/redirects, account requirements, scripts, assets, and touch behavior inside VibeDash. `active` verifies the outer page opened; report task verification separately. Updating the VibeDash APK does not update Android System WebView.
+For self-contained interactive apps, prefer the managed route above. For externally hosted interactive apps, assign a standalone app release rather than an assistant sharing, preview, or editor page. Follow the [runtime compatibility checklist](public/agent-guide.md#check-runtime-compatibility-before-publishing). Check the actual Android WebView version, final URL/redirects, account requirements, scripts, assets, and touch behavior inside Wonderframed. `active` verifies the outer page opened; report task verification separately. Updating the Wonderframed APK does not update Android System WebView.
 
 
 The portal also offers manual tokens under **Device access**. For a bench registry, the following command prints the token once. Pass the token to the agent through a secret configuration value.
@@ -190,10 +190,10 @@ Rollback queues the previous HTTPS URL. The hosting provider must still serve th
 
 Memory-sensitive changes should also follow [memory efficiency and 2GB viability](docs/memory-efficiency.md). This defines the engineering principles and qualification checklist; 2GB operation has not been validated.
 
-- Record the Android build and active WebView provider/version before testing (`adb shell dumpsys webviewupdate`). Update stale WebView through an official supported channel, then restart VibeDash and confirm the selected version. Development Chromium providers are for emulator testing, not household release guidance.
-- Test the exact standalone deployment URL in VibeDash; share wrappers can appear active while an inner app fails. Check console errors and a screenshot, then complete a real interaction. Do not use desktop-only success as Android validation.
-- Verify touch and readability in portrait and landscape. Leave VibeDash foregrounded and confirm that the display stays awake.
-- Restart the tablet and record whether VibeDash launches on its own. Reopen it manually if needed and check that it loads the saved assignment.
+- Record the Android build and active WebView provider/version before testing (`adb shell dumpsys webviewupdate`). Update stale WebView through an official supported channel, then restart Wonderframed and confirm the selected version. Development Chromium providers are for emulator testing, not household release guidance.
+- Test the exact standalone deployment URL in Wonderframed; share wrappers can appear active while an inner app fails. Check console errors and a screenshot, then complete a real interaction. Do not use desktop-only success as Android validation.
+- Verify touch and readability in portrait and landscape. Leave Wonderframed foregrounded and confirm that the display stays awake.
+- Restart the tablet and record whether Wonderframed launches on its own. Reopen it manually if needed and check that it loads the saved assignment.
 - Remove and restore power while the tablet is charged. Record whether the tablet stays on or restarts and whether the assigned page is visible afterward.
 
 ### Development emulator WebView maintenance
@@ -202,6 +202,6 @@ The `VibeDashSmoke` Android 30 Google APIs image originally included Google WebV
 
 The APK came from `chrome-android/apks/SystemWebView.apk` in the official archive `https://storage.googleapis.com/chromium-browser-snapshots/Android_Arm64/1767180/chrome-android.zip`; its SHA-256 was `039f2fc30fbc62090d68ff60273318655491fba9a8444725d9e8dbf69473a792`. These details describe the tested build, not a recommendation to pin future deployments to it.
 
-After obtaining a suitable official development build, use `adb install -r <apk>`, `adb shell cmd webviewupdate set-webview-implementation com.android.webview`, restart VibeDash, and verify the active provider with `adb shell dumpsys webviewupdate`. To return to the retained Google provider, select `com.google.android.webview` and restart VibeDash. Do not clear app data or unpair the tablet as part of a provider update. On household devices, use official supported WebView/Chrome and OS update channels instead.
+After obtaining a suitable official development build, use `adb install -r <apk>`, `adb shell cmd webviewupdate set-webview-implementation com.android.webview`, restart Wonderframed, and verify the active provider with `adb shell dumpsys webviewupdate`. To return to the retained Google provider, select `com.google.android.webview` and restart Wonderframed. Do not clear app data or unpair the tablet as part of a provider update. On household devices, use official supported WebView/Chrome and OS update channels instead.
 
 The updated provider fixed the Muse shell styling, and the household later confirmed the game loaded. An initial blank-frame check was premature; account-state dependence was not established. Test the app itself after every provider change; do not treat a successful provider switch as application verification.

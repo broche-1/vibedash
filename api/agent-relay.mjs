@@ -41,7 +41,7 @@ export default {
 
         const authorization = request.headers.get("authorization");
         if (!/^Bearer [A-Za-z0-9_-]{43}$/i.test(authorization ?? "")) {
-            return json({error: "A VibeDash agent credential is required."}, 401);
+            return json({error: "A Wonderframed agent credential is required."}, 401);
         }
 
         const headers = {Authorization: authorization, Accept: "application/json"};

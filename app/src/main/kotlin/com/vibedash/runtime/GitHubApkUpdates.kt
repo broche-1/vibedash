@@ -99,7 +99,7 @@ internal class GitHubApkUpdates(private val context: Context) {
                 connection.readTimeout = 15_000
                 connection.setRequestProperty("Accept", accept)
                 connection.setRequestProperty("Accept-Encoding", "identity")
-                connection.setRequestProperty("User-Agent", "VibeDash-Android")
+                connection.setRequestProperty("User-Agent", "Wonderframed-Android")
                 if (connection.responseCode !in setOf(301, 302, 303, 307, 308)) return read(connection)
                 uri = uri.resolve(connection.getHeaderField("Location") ?: throw IOException("Missing redirect"))
             } finally {
