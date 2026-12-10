@@ -124,8 +124,8 @@ class HandlerMixin:
             self.household_page('<h1>Household access wasn’t changed</h1><p>'+escape(str(error))+'</p><p><a href="/portal">Back to your tablets</a></p>',400)
         return True
 
-    def household_page(self, body, status=200):
-        self.send_body(status,'text/html; charset=utf-8',('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Household access · Wonderframed</title><link rel="stylesheet" href="/portal/home.css"><script src="/portal/household.js" defer></script><link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png"><link rel="icon" href="/icons/favicon.ico" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="apple-mobile-web-app-title" content="Wonderframed"><meta name="theme-color" content="#21182f"></head><body><main><header class="topbar"><a href="/portal">My tablets</a></header>'+body+'</main></body></html>').encode())
+    def household_page(self, body, status=200, *, form_redirect=None):
+        self.send_body(status,'text/html; charset=utf-8',('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Household access · Wonderframed</title><link rel="stylesheet" href="/portal/home.css"><script src="/portal/household.js" defer></script><link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png"><link rel="icon" href="/icons/favicon.ico" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="apple-mobile-web-app-title" content="Wonderframed"><meta name="theme-color" content="#21182f"></head><body><main><header class="topbar"><a href="/portal">My tablets</a></header>'+body+'</main></body></html>').encode(), form_redirect=form_redirect)
 
     def household_manage(self,db,account,device_id,link=None):
         name=self.app_owner(db,account,device_id)[0]
