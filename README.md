@@ -84,7 +84,7 @@ Use a single HTTPS registry instance with a persistent disk. The [Render Bluepri
 1. Choose the registry’s public HTTPS origin. Create a Google OAuth web client and register its exact callback URL as `https://<registry-host>/portal/callback`.
 2. Set `VIBEDASH_PUBLIC_ORIGIN`, `VIBEDASH_GOOGLE_CLIENT_ID`, and `VIBEDASH_GOOGLE_CLIENT_SECRET` on the registry. Leave `VIBEDASH_PORTAL_PASSWORD` unset for customer accounts. Keep the OAuth secret in the host’s environment settings.
 3. Build the tablet app with its registry origin. For a local test build, use `gradle :app:assembleDebug -PvibedashRegistryOrigin=https://<registry-host>`. Use that same Gradle property when building the signed release bundle for distribution.
-4. Open Wonderframed on a fresh install. Scan its QR code with the phone’s camera, sign in with Google, and name the tablet. Choose your assistant, share the setup message with it, then enter the six-digit code it gives you. Each Google account sees its own tablets. Under **Device access**, the owner can issue or revoke agent tokens or unpair the device.
+4. Open Wonderframed on a fresh install. Scan its QR code with the phone’s camera, sign in with Google, and name the tablet. Choose your assistant and share the connection message. Supported OAuth connectors open an owner consent screen. Only legacy runtimes with secure credential-generation and storage support use six-digit approval codes. Each Google account sees its own tablets. Under **Device access**, the owner can issue or revoke agent tokens or unpair the device.
 
 Unpairing permanently invalidates the old tablet credential and removes the tablet’s assignments and agent tokens. When the app next reaches the registry, it clears the old assignment and generates a fresh pairing identity. The bench operator mode and manually provisioned debug builds remain available for development.
 
@@ -94,7 +94,11 @@ The Vercel deployment exposes a public `GET /health` probe for checking whether 
 
 For cloud agent tests, set `VIBEDASH_AGENT_UPSTREAM` in the Vercel project to the HTTPS origin of an agent-only registry gateway. Redeploy after setting it. Vercel forwards the bearer token on agent API requests. Keep the tablet and portal routes private. Without this setting, the relay returns HTTP 503.
 
-The customer portal can connect an assistant through a setup link that expires in 10 minutes. The assistant follows the link, generates its own credential, and gives the owner a six-digit code. The credential only gains access after the tablet owner enters the matching code in the portal. It is scoped to that tablet and can be revoked under **Device access**. The setup handoff works with assistants that can make HTTPS requests and retain credentials privately.
+Assistants should use a registered OAuth authorization-code connector with S256 PKCE and platform-managed secure token storage. The owner signs in, chooses an existing tablet, and explicitly approves full tablet access. The token is delivered directly to the connector, expires after 30 days, and is revocable through the existing tablet access controls. No tablet re-pairing or APK update is needed. See [assistant authentication and registration](public/assistant-auth.md) for endpoints, callback registration, permissions, and the secure API-key fallback. Set `WONDERFRAMED_OAUTH_CLIENTS` on the registry with provider-confirmed client IDs and exact HTTPS callback URLs. Muse compatibility still requires registration and a real connector test; it is not established by unit tests.
+
+The existing ten-minute setup-link/code flow is retained only for runtimes with an explicitly supported facility for secure credential generation and storage. It must not ask assistants to retain secrets in conversation memory, files, environment variables, or generated code. Existing approved credentials remain valid. Connection prompts do not authorize publishing or PIN changes.
+
+Verify authorization changes with `python3 -m unittest control_plane.test_assistant_oauth control_plane.test_registry control_plane.test_household control_plane.test_interactive control_plane.test_launcher -q`. These exercise owner consent, PKCE, exact callback matching, login return, code replay/expiry, revocation, and existing control-plane behavior.
 
 ### Publish a dashboard directly
 

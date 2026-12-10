@@ -72,6 +72,7 @@ def remove(db, device_id, actor, target):
         db.execute('DELETE FROM assistant_connections WHERE device_id=? AND credential_hash=?',(device_id,key))
         db.execute('DELETE FROM agent_credentials WHERE device_id=? AND token_hash=?',(device_id,key))
         db.execute('DELETE FROM agent_memberships WHERE token_hash=?',(key,))
+    db.execute('DELETE FROM assistant_oauth_codes WHERE device_id=? AND subject=?',(device_id,target))
     db.execute('DELETE FROM household_invites WHERE device_id=? AND invited_by=?',(device_id,target))
     db.execute('DELETE FROM household_members WHERE device_id=? AND subject=?',(device_id,target))
     db.execute('DELETE FROM device_owners WHERE device_id=? AND subject=?',(device_id,target))
