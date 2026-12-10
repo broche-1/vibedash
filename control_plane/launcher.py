@@ -1,4 +1,4 @@
-"""Household launcher metadata and owner-controlled parental PIN settings."""
+"""Household launcher metadata and owner-controlled tablet PIN settings."""
 import base64
 from hashlib import pbkdf2_hmac
 from html import escape
@@ -67,7 +67,7 @@ def add(db, device_id, deployment_id, title=None, kind=None):
     key, default_title, default_kind = logical_key(db, device_id, row[0])
     old = db.execute('SELECT id FROM launcher_items WHERE device_id=? AND logical_key=?', (device_id, key)).fetchone()
     if old:
-        # Content updates preserve the parent label, ordering, visibility, and lock.
+        # Content updates preserve the household-chosen label, ordering, visibility, and lock.
         db.execute('UPDATE launcher_items SET deployment_id=? WHERE device_id=? AND id=?', (deployment_id, device_id, old[0]))
         identifier = old[0]
     else:
@@ -86,7 +86,7 @@ def add(db, device_id, deployment_id, title=None, kind=None):
 
 def set_pin(db, device_id, pin, confirm):
     if not isinstance(pin,str) or not re.fullmatch(r'[0-9]{6}', pin) or pin != confirm:
-        raise ValueError('Enter the same six-digit parent PIN twice.')
+        raise ValueError('Enter the same six-digit tablet PIN twice.')
     salt = secrets.token_bytes(16)
     digest = pbkdf2_hmac('sha256', pin.encode(), salt, PIN_ITERATIONS)
     encode = lambda value: base64.urlsafe_b64encode(value).decode().rstrip('=')
@@ -190,7 +190,7 @@ class HandlerMixin:
                 or type(position) is not int or not 0<=position<=9999 or type(hidden) is not bool or type(locked) is not bool):
             raise ValueError('Check the tile name, category, order, and protection flags.')
         if locked and not settings(db,device_id)[4]:
-            raise ValueError('Ask the parent for a six-digit PIN and set it before protecting a tile.')
+            raise ValueError('Ask the household member for a six-digit PIN and set it before protecting a tile.')
         db.execute('UPDATE launcher_items SET title=?,kind=?,position=?,hidden=?,requires_pin=? WHERE device_id=? AND id=?',
                    (title.strip(),kind,position,int(hidden),int(locked),device_id,item))
         bump(db,device_id)
@@ -210,23 +210,23 @@ class HandlerMixin:
                       f'<input type="hidden" name="device" value="{escape(device_id)}">'
                       f'<input type="hidden" name="revision" value="{info["revision"]}">')
             body = (f'<h1>Family launcher</h1><p>Choose what {escape(owner[0])} can open. Ask your agent to manage tiles and optional protection for you; these controls are a fallback.</p>'
-                    '<p>Protected tiles ask for the parent PIN on the tablet. They lock again on Home, backgrounding, or restart.</p>')
+                    '<p>Protected tiles ask for the tablet PIN on the tablet. They lock again on Home, backgrounding, or restart.</p>')
             if not info['enabled']:
                 body += f'<form action="/portal/launcher-save" method="post">{fields}<input type="hidden" name="action" value="enable"><p>Start with the current approved experience. The launcher will open on startup.</p><button>Enable family launcher</button></form>'
             else:
                 body += '<p>Enabled · Starts on Home · Changes do not interrupt a running game, except when a tile is hidden, removed, or newly locked.</p>'
-            body += (f'<details><summary>{"Change" if info["pin_configured"] else "Choose"} parent PIN</summary><form action="/portal/launcher-save" method="post">{fields}<input type="hidden" name="action" value="pin">'
-                     f'<h2>{"Change" if info["pin_configured"] else "Choose"} parent PIN</h2><p>Use one six-digit PIN for this tablet’s protected experiences. Enter it on the tablet to unlock a tile.</p>'
-                     '<label>Parent PIN<input type="password" name="pin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></label>'
+            body += (f'<details><summary>{"Change" if info["pin_configured"] else "Choose"} tablet PIN</summary><form action="/portal/launcher-save" method="post">{fields}<input type="hidden" name="action" value="pin">'
+                     f'<h2>{"Change" if info["pin_configured"] else "Choose"} tablet PIN</h2><p>Use one six-digit PIN for this tablet’s protected experiences. Enter it on the tablet to unlock a tile.</p>'
+                     '<label>Tablet PIN<input type="password" name="pin" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></label>'
                      '<label>Confirm PIN<input type="password" name="pin_confirm" inputmode="numeric" pattern="[0-9]{6}" minlength="6" maxlength="6" autocomplete="new-password" required></label>'
-                     '<button>Save parent PIN</button></form></details>')
+                     '<button>Save tablet PIN</button></form></details>')
             for item in info['items']:
                 options=''.join(f'<option value="{kind}" {"selected" if kind==item["kind"] else ""}>{kind.title()}</option>' for kind in KINDS)
                 body += (f'<form action="/portal/launcher-save" method="post">{fields}<input type="hidden" name="action" value="item"><input type="hidden" name="item" value="{item["id"]}">'
                          f'<h2>{escape(item["title"])}</h2><label>Tile name<input name="title" value="{escape(item["title"])}" maxlength="60" required></label>'
                          f'<label>Category<select name="kind">{options}</select></label><label>Order<input name="position" type="number" min="0" max="9999" value="{item["position"]}" required></label>'
                          f'<label class="confirmation"><input type="checkbox" name="hidden" value="yes" {"checked" if item["hidden"] else ""}> Hide this tile</label>'
-                         f'<label class="confirmation"><input type="checkbox" name="requires_pin" value="yes" {"checked" if item["requires_pin"] else ""}> Ask for the parent PIN when opening</label>'
+                         f'<label class="confirmation"><input type="checkbox" name="requires_pin" value="yes" {"checked" if item["requires_pin"] else ""}> Ask for the tablet PIN when opening</label>'
                          '<p>PIN protection controls opening in VibeDash. It does not make an underlying public website private or lock Android itself.</p><button>Save tile</button>'
                          f'<button name="remove" value="yes">Remove tile</button></form>')
             releases = db.execute('SELECT id,url,status FROM deployments WHERE device_id=? AND status!="deleted" ORDER BY rowid DESC LIMIT 50', (device_id,)).fetchall()
@@ -236,7 +236,7 @@ class HandlerMixin:
                          '<h2>Add an approved experience</h2><label>Release<select name="deployment_id">'+choices+'</select></label>'
                          '<label>Tile name<input name="title" maxlength="60" required></label><label>Category<select name="kind">'+''.join(f'<option>{kind}</option>' for kind in KINDS)+'</select></label><button>Add to Home</button></form>')
             page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-                    '<title>Family launcher · VibeDash</title><link rel="stylesheet" href="/portal/home.css"></head><body><main>'
+                    '<title>Family launcher · VibeDash</title><link rel="stylesheet" href="/portal/home.css"><link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png"><link rel="icon" href="/icons/favicon.ico" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="apple-mobile-web-app-title" content="Wonderframed"><meta name="theme-color" content="#21182f"></head><body><main>'
                     '<header class="topbar"><a href="/portal">My tablets</a></header>'+body+'</main></body></html>')
         self.send_body(200,'text/html; charset=utf-8',page.encode())
 
@@ -274,7 +274,7 @@ class HandlerMixin:
                         position=int(form.get('position','0'))
                         locked=form.get('requires_pin')=='yes'
                         if locked and not settings(db,device_id)[4]:
-                            raise ValueError('Choose a parent PIN before protecting a tile.')
+                            raise ValueError('Choose a tablet PIN before protecting a tile.')
                         if not 1<=len(title)<=60 or not title.isprintable() or kind not in KINDS or not 0<=position<=9999:
                             raise ValueError('Check the tile name, category, and order.')
                         db.execute('UPDATE launcher_items SET title=?,kind=?,position=?,hidden=?,requires_pin=? WHERE device_id=? AND id=?',

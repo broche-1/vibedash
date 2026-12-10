@@ -618,6 +618,17 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if google_signin and route == "/portal/preview":
                 self.dashboard_preview()
                 return
+            # Public brand assets: an explicit allowlist, never a user-supplied file path.
+            brand_assets = {
+                "/site.webmanifest": "application/manifest+json",
+                "/icons/favicon.ico": "image/x-icon",
+                **{f"/icons/portal-{size}.png": "image/png" for size in (32, 180, 192, 512)},
+            }
+            if route in brand_assets:
+                body = ((portal_files / "site.webmanifest") if route == "/site.webmanifest" else
+                        (portal_files.parent.parent / "public" / route.lstrip("/"))).read_bytes()
+                self.send_body(200, brand_assets[route], body)
+                return
             assets = {"/portal/pair.js": "text/javascript", "/portal/starters.js": "text/javascript",
                       "/portal/home.css": "text/css", "/portal/overview.js": "text/javascript", "/portal/household.js": "text/javascript", "/portal/apps.js": "text/javascript"}
             if route in assets and (google_signin or portal_password is not None):
@@ -735,7 +746,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             "Tell the user the six-digit approval_code and ask them to enter it on the VibeDash setup screen. Wait for approval.",
                             f"Poll GET {self.path} with the same bearer credential, at most every 5 seconds. When status is connected, the same credential can use GET /v1/agent/device and the VibeDash deployment API on this origin.",
                             "Confirm you are connected before proposing a first dashboard. Ask the user what would help in this room and obtain approval before replacing a page.",
-                            "Read the agent guide before building or publishing. Discover GET /v1/agent/capabilities. Configure tiles and optional protection through the agent API; the portal is a fallback. Ask for a parent-chosen PIN only if none exists and protection is requested; never echo it. Unlock protected tiles with the native tablet keypad. Self-contained interactive apps use POST /v1/agent/apps for candidate upload and POST /v1/agent/apps/{release_id}/assign after preview approval; no hosting account is needed. Apps needing network access require standalone HTTPS hosting. Never assign assistant share/preview wrappers. Check the target Android WebView and verify the actual task inside VibeDash; active status only confirms the outer page opened.",
+                            "Read the agent guide before building or publishing. Discover GET /v1/agent/capabilities. Configure tiles and optional protection through the agent API; the portal is a fallback. Ask for an owner-chosen PIN only if none exists and protection is requested; never echo it. Unlock protected tiles with the native tablet keypad. Self-contained interactive apps use POST /v1/agent/apps for candidate upload and POST /v1/agent/apps/{release_id}/assign after preview approval; no hosting account is needed. Apps needing network access require standalone HTTPS hosting. Never assign assistant share/preview wrappers. Check the target Android WebView and verify the actual task inside VibeDash; active status only confirms the outer page opened.",
                         ],
                         "capabilities_url": "/v1/agent/capabilities",
                         "agent_guide": "https://vibedash-phi.vercel.app/agent-guide",
@@ -889,7 +900,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 policy += "img-src data:; form-action 'none';"
             else:
                 policy = policy.replace("style-src 'unsafe-inline'", "style-src 'self' 'unsafe-inline'")
-                policy += f"script-src 'self'; frame-src 'self'; img-src 'self'; media-src 'self'; form-action {form_action};"
+                policy += f"manifest-src 'self'; script-src 'self'; frame-src 'self'; img-src 'self'; media-src 'self'; form-action {form_action};"
             self.send_header("Content-Security-Policy", policy)
             self.end_headers()
             self.wfile.write(body)
@@ -1059,7 +1070,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
             prompt = ("Please connect to my VibeDash screen using this setup link: " + share
-                      + "\nRead the supplied agent guide before building or publishing. For self-contained interactive apps, prefer VibeDash managed app publishing (candidate upload, private preview, then approved assignment), with no separate hosting account. Discover capabilities first. Handle setup and tile configuration through the agent API wherever supported; use the portal only as a fallback. When asked to protect a tile, ask for a parent-chosen six-digit PIN only if none exists, never echo it, and use the native tablet keypad for unlocking. Never deploy an assistant share/preview wrapper. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
+                      + "\nRead the supplied agent guide before building or publishing. For self-contained interactive apps, prefer VibeDash managed app publishing (candidate upload, private preview, then approved assignment), with no separate hosting account. Discover capabilities first. Handle setup and tile configuration through the agent API wherever supported; use the portal only as a fallback. When asked to protect a tile, ask for an owner-chosen six-digit PIN only if none exists, never echo it, and use the native tablet keypad for unlocking. Never deploy an assistant share/preview wrapper. Check Android WebView compatibility and verify the task on the tablet; active status alone is not proof it works.")
             template = Template((portal_files / "connect.html").read_text(encoding="utf-8"))
             page = template.substitute(
                 title=f"Connect {escape(name)}", assistant=escape(name),

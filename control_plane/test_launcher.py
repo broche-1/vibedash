@@ -106,7 +106,7 @@ class LauncherTests(unittest.TestCase):
         tile=self.request('GET','/v1/agent/launcher',self.agent)[1]['items'][0]['id']
         self.change('edit',item_id=tile,requires_pin=True)
         body=self.http('GET','/portal',cookie=cookie)[2]
-        self.assertIn(b'Parent PIN',body)
+        self.assertIn(b'Tablet PIN',body)
         self.assertNotIn(b'617392',body)
         self.assertNotIn(b'pin_verifier',body)
 

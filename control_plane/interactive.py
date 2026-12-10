@@ -172,7 +172,7 @@ def record_runtime(db, device_id, value):
 def capabilities():
     return {'household': {'endpoint': '/v1/agent/household', 'permissions': 'equal_parent_management', 'invite_ttl_seconds': 86400, 'single_use': True}, 'launcher': {'version': 1, 'minimum_vibedash_version': '0.3.0', 'endpoint': '/v1/agent/launcher',
             'startup': 'home', 'pin_digits': 6, 'pin_unlock': 'native tablet keypad',
-            'configuration': 'Agent-managed with household authorization; never echo or invent a parent PIN.'}, 'managed_apps': {'version': 1, 'format': 'single_html', 'max_html_bytes': MAX_HTML_BYTES,
+            'configuration': 'Agent-managed with household authorization; never echo or invent a tablet PIN.'}, 'managed_apps': {'version': 1, 'format': 'single_html', 'max_html_bytes': MAX_HTML_BYTES,
             'max_json_bytes': BODY_LIMIT, 'max_releases_per_device': RELEASE_LIMIT,
             'device_storage_bytes': DEVICE_QUOTA, 'registry_html_storage_bytes': REGISTRY_QUOTA,
             'max_lifetime_releases': LIFETIME_RELEASE_LIMIT, 'network': 'none', 'inline_scripts': True,
@@ -466,7 +466,7 @@ class HandlerMixin:
                              '<label><input type="checkbox" name="confirm" value="yes" required> I tested opening, touch, and a complete task on this tablet</label>'
                              '<button>Record task check</button></form></details></article>')
         page = ('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">'
-                '<title>Apps · VibeDash</title><link rel="stylesheet" href="/portal/home.css"><script src="/portal/apps.js" defer></script></head>'
+                '<title>Apps · VibeDash</title><link rel="stylesheet" href="/portal/home.css"><script src="/portal/apps.js" defer></script><link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png"><link rel="icon" href="/icons/favicon.ico" sizes="any"><link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png"><link rel="manifest" href="/site.webmanifest"><meta name="apple-mobile-web-app-title" content="Wonderframed"><meta name="theme-color" content="#21182f"></head>'
                 '<body><main><header class="topbar"><a href="/portal">My tablets</a>'
                 f'<a href="/portal/apps?{escape(urlencode({"device": device_id}))}">App library</a></header>' + body + '</main></body></html>')
         self.send_body(200, 'text/html; charset=utf-8', page.encode())

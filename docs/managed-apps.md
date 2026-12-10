@@ -14,7 +14,7 @@ Android intercepts one local document URL on `https://app-<device-and-app-hash>.
 
 Owner previews are authenticated pages containing a sandboxed iframe. The content response also enforces `sandbox allow-scripts` with no same-origin, plus restrictive CSP and Permissions-Policy. The resulting opaque origin cannot read portal DOM/cookies/storage or call the network. Storage may throw in preview; authors must catch it. Previews do not simulate every Android behavior.
 
-Package parsing is an advisory compatibility/dependency check, not a code safety proof. Runtime CSP and native blocking are the enforcement boundary. No scanner can establish arbitrary game correctness. Testing must include hostile network/navigation/parent-access attempts, not just a happy-path page load.
+Package parsing is an advisory compatibility/dependency check, not a code safety proof. Runtime CSP and native blocking are the enforcement boundary. No scanner can establish arbitrary game correctness. Testing must include hostile network/navigation/household-access attempts, not just a happy-path page load.
 
 ## Lifecycle and recovery
 
