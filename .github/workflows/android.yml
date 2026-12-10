@@ -35,7 +35,7 @@ jobs:
           gradle-version: '8.11.1'
       - name: Build and test
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
           gradle --no-daemon :app:testDebugUnitTest :app:assembleDebug
 
   release:
@@ -67,7 +67,7 @@ jobs:
           set -euo pipefail
           BUILD_TOOLS="${ANDROID_HOME:?}/build-tools/35.0.0"
           : "${REGISTRY_ORIGIN:?Set VIBEDASH_REGISTRY_ORIGIN in the android-release environment}"
-          sdkmanager 'platforms;android-36' 'build-tools;35.0.0'
+          "${ANDROID_HOME:?}/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;35.0.0'
           gradle --no-daemon :app:assembleRelease "-PvibedashRegistryOrigin=$REGISTRY_ORIGIN"
           "$BUILD_TOOLS/zipalign" -f -p 4 app/build/outputs/apk/release/app-release-unsigned.apk "$RUNNER_TEMP/aligned.apk"
       - name: Sign and verify APK
