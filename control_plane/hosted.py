@@ -228,14 +228,6 @@ class Gateway(BaseHTTPRequestHandler):
                 self.reply(404, b'Not found', locked)
                 return
             token, content = match.groups()
-            if not content:
-                # The wrapper cannot execute code. Its child gets a unique opaque origin.
-                body = ('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">'
-                        '<title>Wonderframed app</title><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;display:block;overflow:hidden}</style></head>'
-                        '<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Connected app" src="content"></iframe></body></html>').encode()
-                policy = "default-src 'none'; style-src 'unsafe-inline'; frame-src " + hosting_origin + "; base-uri 'none'; form-action 'none'; frame-ancestors " + registry_origin
-                self.reply(200, body, policy)
-                return
             request = Request(registry_origin + CONTENT_PREFIX + token, headers={'Accept': 'application/json', 'Accept-Encoding': 'identity'})
             with build_opener(NoRedirects()).open(request, timeout=15) as response:
                 if response.status != 200 or response.headers.get_content_type() != 'application/json':
@@ -255,6 +247,15 @@ class Gateway(BaseHTTPRequestHandler):
             html = package['html']
             if not isinstance(html, str) or not 1 <= len(html.encode()) <= 1024 * 1024:
                 raise ValueError('Invalid HTML size.')
+            if not content:
+                # Preflight content first so HTTP failure preserves the tablet last-good page.
+                # The wrapper cannot execute code. Its child gets a unique opaque origin.
+                body = ('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">'
+                        '<title>Wonderframed app</title><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;display:block;overflow:hidden}</style></head>'
+                        '<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Connected app" src="content"></iframe></body></html>').encode()
+                policy = "default-src 'none'; style-src 'unsafe-inline'; frame-src " + hosting_origin + "; base-uri 'none'; form-action 'none'; frame-ancestors " + registry_origin
+                self.reply(200, body, policy)
+                return
             body = ('<!doctype html><script>' + bootstrap(allowed) + '</script>\n' + html).encode()
             self.reply(200, body, content_policy(allowed, registry_origin, hosting_origin))
         except HTTPError as error:

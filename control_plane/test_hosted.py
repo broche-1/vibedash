@@ -159,7 +159,7 @@ class GatewayTests(unittest.TestCase):
         token = 'a'*43
         status, headers, body, opener = self.request('/a/'+token+'/')
         self.assertEqual(status,200)
-        opener.assert_not_called()
+        opener.return_value.open.assert_called_once()
         self.assertIn(b'sandbox="allow-scripts"',body)
         self.assertNotIn(b'allow-same-origin',body)
         status, headers, body, opener = self.request('/a/'+token+'/content')
