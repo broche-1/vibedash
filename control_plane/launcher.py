@@ -52,6 +52,15 @@ def manifest(db, device_id, private=False):
 
 
 def logical_key(db, device_id, url):
+    if __package__:
+        from . import hosted
+    else:
+        import hosted
+    connected = hosted.identify(db, device_id, url)
+    if connected:
+        row = db.execute('SELECT app_id,title FROM app_releases WHERE device_id=? AND id=?', (device_id, connected[0])).fetchone()
+        if row:
+            return 'app:' + row[0], row[1], 'dashboard'
     match = re.search(r'/v1/device/apps/([a-f0-9]{32})$', url)
     if match:
         row = db.execute('SELECT app_id,title FROM app_releases WHERE device_id=? AND id=?', (device_id, match[1])).fetchone()

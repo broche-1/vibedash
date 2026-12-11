@@ -68,7 +68,9 @@ class InteractiveTests(unittest.TestCase):
 
     def test_upload_is_private_idempotent_and_never_assigns(self):
         self.configure()
-        self.assertEqual(self.upload()[0], 201)
+        first_status, first_upload = self.upload()
+        self.assertEqual(first_status, 201)
+        self.assertIn('single_file', first_upload['validation']['checks'])
         self.assertEqual(self.assignment(self.tablet)[1], {'url': None})
         first = self.upload()[1]
         self.assertEqual(first['sha256'], self.upload()[1]['sha256'])

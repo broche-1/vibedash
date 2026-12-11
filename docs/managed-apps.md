@@ -4,6 +4,8 @@
 
 A private single HTML document with inline classic JavaScript and embedded assets, supplied by a connected device-scoped agent or owner. Upload, package validation, owner preview, assignment, visible display, and reported task verification are separate events. Connected backend apps, multi-file archives, cloud saves, remote controllers, and a family launcher are outside v1.
 
+Connected public-API dashboards now have a separate [hosted delivery mode](hosted-apps.md). The offline isolation and guarantees in this document remain unchanged.
+
 ## Isolation and delivery
 
 The registry stores immutable HTML/digest/app identity in SQLite on the persistent service disk. Metadata labels and archive state can change; the original upload remains idempotent. App/release identifiers are scoped to a device. Server and per-tablet byte/count quotas bound uploads. Agent revocation and unpairing are checked before writes; native downloads require the paired device credential.

@@ -6,9 +6,9 @@ from urllib.parse import urlencode, urlsplit
 import secrets
 
 if __package__:
-    from . import agent_connect, launcher
+    from . import agent_connect, launcher, hosted
 else:
-    import agent_connect, launcher
+    import agent_connect, launcher, hosted
 
 
 def age(health):
@@ -24,6 +24,10 @@ def age(health):
 def describe(handler, db, device_id, release):
     if not release: return ('Your screen', 'dashboard', None)
     url = release['url']
+    connected = hosted.identify(db, device_id, url)
+    if connected:
+        row = db.execute('SELECT title FROM app_releases WHERE device_id=? AND id=?', (device_id, connected[0])).fetchone()
+        return (row[0], 'dashboard', '/portal/apps/preview?' + urlencode({'device':device_id,'id':connected[0]}))
     prefix = (handler.app_origin or '') + '/v1/device/apps/'
     if url.startswith(prefix):
         identifier = url[len(prefix):]

@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth, mcp_server
+    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth, mcp_server, hosted
 else:
     import agent_connect
     import media
@@ -32,6 +32,7 @@ else:
     import household
     import assistant_oauth
     import mcp_server
+    import hosted
 
 token_hash = portal_auth.token_hash
 
@@ -149,6 +150,7 @@ def connect(path):
         agent_connect.initialize(db)
         media.initialize(db)
         interactive.initialize(db)
+        hosted.initialize(db)
         launcher.initialize(db)
         household.initialize(db)
         assistant_oauth.initialize(db)
@@ -331,6 +333,7 @@ def unpair_device(db, device_id):
     db.execute("DELETE FROM launcher_settings WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM app_tombstones WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM app_verifications WHERE device_id = ?", (device_id,))
+    db.execute("DELETE FROM hosted_releases WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM app_releases WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_runtimes WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM device_heartbeats WHERE device_id = ?", (device_id,))
@@ -352,12 +355,14 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     # Media previews can hold a read transaction while streaming to a slow client.
     with closing(connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL").fetchone()
+    hosting = hosted.configure(google_signin.origin if google_signin else None)
     csrf = secrets.token_urlsafe(32)
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
 
     class Handler(mcp_server.HandlerMixin, assistant_oauth.HandlerMixin, household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
         app_origin = google_signin.origin.rstrip("/") if google_signin else None
+        hosted_config = hosting
         app_hash = staticmethod(token_hash)
         app_failure_label = staticmethod(lambda code: DEPLOYMENT_FAILURES.get(code, "The app could not open"))
 
@@ -374,7 +379,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             app = interactive.find(db, device_id, release_id)
             if not app or app["archived"]:
                 raise ValueError("Choose a non-archived app release.")
-            url = self.app_origin + interactive.DEVICE_PATH + release_id
+            url = self.app_release_url(db, device_id, release_id)
+            if app.get("delivery") == "hosted" and (not hosting.origin or not url.startswith(hosting.origin + "/a/")):
+                raise ValueError("Connected app hosting is unavailable for this version.")
             old = deployment(db, device_id, identifier)
             if old:
                 if old["url"] != url or old.get("rollback_of"):
@@ -833,6 +840,11 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             match = re.fullmatch(re.escape(self.app_origin or "") + r"/v1/device/apps/([a-f0-9]{32})", url)
                             if match:
                                 payload = self.app_assign(db, row[0], match[1], data)
+                            elif hosting.origin and url.startswith(hosting.origin + "/a/"):
+                                connected = hosted.identify(db, row[0], url)
+                                if not connected:
+                                    raise ValueError("Use a connected app uploaded for this tablet.")
+                                payload = self.app_assign(db, row[0], connected[0], data)
                             else:
                                 payload = assign_device(db, row[0], url, deployment_id)
                         status = 202
@@ -842,7 +854,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     owner = db.execute("SELECT name FROM device_owners WHERE device_id = ?", (row[0],)).fetchone()
                     status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0]),
                                             "health": device_health(db, row[0], int(time.time())),
-                                            "launcher": launcher.manifest(db, row[0]), "capabilities": interactive.capabilities(), "runtime": interactive.runtime(db, row[0]),
+                                            "launcher": launcher.manifest(db, row[0]), "capabilities": self.app_capabilities(), "runtime": interactive.runtime(db, row[0]),
                                             **({"device_name": owner[0]} if owner else {})}
                 elif self.path == "/v1/agent/deployments":
                     status, payload = 200, {"deployments": deployment_records(db, row[0], limit=HISTORY_LIMIT)}
@@ -919,6 +931,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             else:
                 policy = policy.replace("style-src 'unsafe-inline'", "style-src 'self' 'unsafe-inline'")
                 policy += f"manifest-src 'self'; script-src 'self'; frame-src 'self'; img-src 'self'; media-src 'self'; form-action {form_action};"
+            if hosting.origin and not (preview or dashboard):
+                policy = policy.replace("frame-src 'self'", "frame-src 'self' " + hosting.origin)
             self.send_header("Content-Security-Policy", policy)
             self.end_headers()
             self.wfile.write(body)
@@ -926,6 +940,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         def log_request(self, code="-", size="-"):
             route = re.sub(r"(?<=/connect/)[a-f0-9]{32}|(?<=/assistant/)[a-f0-9]{32}",
                            "[setup-link]", urlsplit(self.path).path)
+            route = re.sub(r'(?<=/hosted-content/)' + hosted.TOKEN, '[private-app]', route)
             self.log_message('"%s %s" %s %s', self.command, route, str(code), str(size))
 
         def portal_account(self):
@@ -1261,7 +1276,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             message = f"Rollback for {name}: {restored['status']}."
                         elif action == "assign":
                             target_url = app_url(form.get("url", "").strip())
-                            if target_url.startswith((self.app_origin or "") + interactive.DEVICE_PATH):
+                            if target_url.startswith((self.app_origin or "") + interactive.DEVICE_PATH) or (hosting.origin and target_url.startswith(hosting.origin + "/a/")):
                                 raise ValueError("Assign managed apps from the App library after previewing them.")
                             assign_device(db, device_id, target_url)
                             message = f"Page assigned to {name}."
