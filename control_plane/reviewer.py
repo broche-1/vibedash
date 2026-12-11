@@ -66,7 +66,9 @@ class ReviewLogin:
             '<label>Password <input type="password" name="password" autocomplete="current-password" required maxlength="256"></label>'
             '<button>Sign in to sample account</button></form></main></body></html>').encode()
         handler.send_body(200,'text/html; charset=utf-8',body,
-            cookies=(portal_auth.cookie_header(COOKIE,nonce,600),))
+            # Chrome derives a null Origin for form POSTs from no-referrer pages.
+            # Keep same-origin POST identification without leaking cross-site referrers.
+            cookies=(portal_auth.cookie_header(COOKIE,nonce,600),), referrer_policy='same-origin')
 
     def submit(self, handler):
         try:
