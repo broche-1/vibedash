@@ -541,8 +541,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if review_login and self.path == '/review/login':
                 review_login.submit(self)
                 return
-            if (review_login and self.path.startswith('/portal/') and
-                    self.path != '/portal/logout' and review_login.is_session(self)):
+            if (self.path.startswith('/portal/') and self.path != '/portal/logout'
+                    and reviewer.is_session(self)):
                 # Reviewers use MCP for sample writes; they cannot claim devices,
                 # accept household invitations, or mutate portal account access.
                 self.send_error(403)

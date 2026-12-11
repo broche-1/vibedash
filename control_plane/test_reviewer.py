@@ -75,9 +75,13 @@ class ReviewerTest(unittest.TestCase):
         self.assertEqual(self.login()[0],429)
 
     def test_disabled_and_collision_fail_closed(self):
+        _,headers,_=self.login()
+        session=re.search(rb'Set-Cookie: __Host-vibedash-session=([^;]+)',headers).group(1).decode()
         with patch.dict(os.environ,{'WONDERFRAMED_REVIEW_PASSWORD_HASH':''}):
             self.start()
             self.assertEqual(self.http('GET','/review')[0],404)
+            self.assertEqual(self.http('POST','/portal/join',form={'csrf':'anything'},
+                cookie=portal_auth.SESSION_COOKIE+'='+session)[0],403)
         with closing(registry.connect(self.db)) as db,db:
             db.execute('INSERT INTO device_owners VALUES (?,?,?)',('tablet',reviewer.SUBJECT,'Must reject'))
         with self.assertRaises(ValueError):

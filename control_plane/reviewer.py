@@ -55,13 +55,6 @@ class ReviewLogin:
         db.execute('INSERT INTO device_runtimes VALUES (?,?)', (DEVICE,json.dumps({'android_sdk':33,'webview_version':'158.0','managed_apps_v1':True,'launcher_v1':True,'vibedash_version':'0.3.4','synthetic':True})))
         interactive.save(db,DEVICE,'ae228cc333ca4f6b83e25ac5fa8f26b9','cee0ad311d534c09bdfd38e8aec29c87','Sample counter',COUNTER)
 
-    def is_session(self, handler):
-        session = portal_auth.read_cookie(handler.headers,portal_auth.SESSION_COOKIE)
-        if not session:
-            return False
-        with handler.app_connect() as db:
-            return db.execute('SELECT 1 FROM portal_sessions WHERE token_hash=? AND subject=? AND expires_at>?', (handler.app_hash(session),SUBJECT,int(time.time()))).fetchone() is not None
-
     def page(self, handler, oauth_return='', error=''):
         nonce = secrets.token_urlsafe(32)
         body = ('<!doctype html><html><head><title>Reviewer demo · Wonderframed</title></head><body><main>'
@@ -116,6 +109,15 @@ class ReviewLogin:
             db.execute('INSERT INTO portal_sessions VALUES (?,?,?)',(handler.app_hash(session),SUBJECT,now+3600))
         handler.redirect(destination,portal_auth.cookie_header(COOKIE,'',0),
             portal_auth.cookie_header(portal_auth.SESSION_COOKIE,session,3600))
+
+
+def is_session(handler):
+    session = portal_auth.read_cookie(handler.headers,portal_auth.SESSION_COOKIE)
+    if not session:
+        return False
+    with handler.app_connect() as db:
+        return db.execute('SELECT 1 FROM portal_sessions WHERE token_hash=? AND subject=? AND expires_at>?', (handler.app_hash(session),SUBJECT,int(time.time()))).fetchone() is not None
+
 
 
 def configured():
