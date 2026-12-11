@@ -100,6 +100,10 @@ The existing ten-minute setup-link/code flow is retained only for runtimes with 
 
 Verify authorization changes with `python3 -m unittest control_plane.test_assistant_oauth control_plane.test_registry control_plane.test_household control_plane.test_interactive control_plane.test_launcher -q`. These exercise owner consent, PKCE, exact callback matching, login return, code replay/expiry, revocation, and existing control-plane behavior.
 
+### ChatGPT Dots connection
+
+The [ChatGPT connection guide](public/chatgpt-connection.md) documents the authenticated `/mcp` tool endpoint, private plugin setup, and supported OpenAI CIMD flow. The portable package is in `plugins/wonderframed`. Existing Muse REST connections remain separate. Verify the live private plugin connection before claiming Dots compatibility; no Android APK update or tablet re-pairing is needed.
+
 ### Publish a dashboard directly
 
 On the customer registry, send `POST /v1/agent/publish` using the same origin and device-scoped bearer credential used for `GET /v1/agent/device`. The request takes a new 32-character lowercase hex `id` and an `html` string containing a complete, responsive static HTML document. The JSON body limit is 256 KiB. Include visible text or a visible, decoded image. Use inline CSS and embedded image assets; artwork can fill the screen without a visible caption on updated Android builds. Managed releases block page scripts, forms, frames, and network assets. Use the existing HTTPS URL workflow for interactive apps or larger sites.

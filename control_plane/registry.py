@@ -21,7 +21,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth
+    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth, mcp_server
 else:
     import agent_connect
     import media
@@ -31,6 +31,7 @@ else:
     import portal_home
     import household
     import assistant_oauth
+    import mcp_server
 
 token_hash = portal_auth.token_hash
 
@@ -355,7 +356,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
 
-    class Handler(assistant_oauth.HandlerMixin, household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
+    class Handler(mcp_server.HandlerMixin, assistant_oauth.HandlerMixin, household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
         app_origin = google_signin.origin.rstrip("/") if google_signin else None
         app_hash = staticmethod(token_hash)
         app_failure_label = staticmethod(lambda code: DEPLOYMENT_FAILURES.get(code, "The app could not open"))
@@ -513,10 +514,14 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     return
 
         def do_DELETE(self):
+            if self.dispatch_mcp("DELETE"):
+                return
             if not self.dispatch_apps("DELETE"):
                 self.send_error(404)
 
         def do_POST(self):
+            if self.dispatch_mcp("POST"):
+                return
             if self.dispatch_assistant_oauth("POST"):
                 return
             if self.dispatch_household("POST"):
@@ -585,6 +590,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.dispatch_mcp("GET"):
+                return
             if self.dispatch_assistant_oauth("GET"):
                 return
             if self.dispatch_household("GET"):
@@ -1144,10 +1151,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             oauth_return = form.get("oauth_return", "")
             if oauth_return.startswith("/oauth/authorize?") and len(oauth_return) <= 4096:
                 try:
-                    values = parse_qs(urlsplit(oauth_return).query, strict_parsing=True, max_num_fields=8)
+                    values = parse_qs(urlsplit(oauth_return).query, strict_parsing=True, max_num_fields=16)
                     if any(len(v) != 1 for v in values.values()):
                         raise ValueError
-                    assistant_oauth.authorization({k: v[0] for k, v in values.items()})
+                    assistant_oauth.authorization({k: v[0] for k, v in values.items()}, self.app_origin + '/mcp')
                 except (ValueError, TypeError, KeyError):
                     self.send_error(400)
                     return
