@@ -33,7 +33,7 @@ def record(db, device_id, identifier, phase, observed_at=None, origin=None):
     now = int(time.time())
     if observed_at is None:
         observed_at = now
-    if not isinstance(observed_at, int) or isinstance(observed_at, bool) or not 0 < observed_at <= now + 300:
+    if not isinstance(observed_at, (int,float)) or isinstance(observed_at, bool) or not 0 < observed_at <= now + 300:
         raise ValueError('Invalid device observation time.')
     if phase == 'api_fetched':
         db.execute('''INSERT INTO deployment_api_observations VALUES (?,?,?,?,?)
@@ -96,4 +96,7 @@ def validate_report(data):
         raise ValueError('Provide a deployment ID and a supported observation status.')
     if data.get('observed_at') is not None and (not isinstance(data['observed_at'], int) or isinstance(data['observed_at'], bool) or not 0 < data['observed_at'] <= int(time.time())+300):
         raise ValueError('Invalid device observation time.')
+    milliseconds=data.get('event_time_ms')
+    if milliseconds is not None and (not isinstance(milliseconds,int) or isinstance(milliseconds,bool) or not 0<milliseconds<=int(time.time()*1000)+300000):
+        raise ValueError('Invalid device event time.')
     return data

@@ -4,6 +4,7 @@ package com.vibedash.runtime
 internal data class DeviceReport(
     val id: String, val status: String, val failureReason: String? = null,
     val observedAt: Long = System.currentTimeMillis() / 1000, val apiOrigin: String? = null,
+    val eventTimeMillis: Long = System.currentTimeMillis(),
 ) {
     val key: String get() = "$id:$status:${apiOrigin.orEmpty()}"
 }

@@ -211,13 +211,13 @@ internal class DeviceRegistry private constructor(
 
     companion object {
         fun reportJson(report: DeviceReport): JSONObject = JSONObject()
-            .put("id", report.id).put("status", report.status).put("observed_at", report.observedAt)
+            .put("id", report.id).put("status", report.status).put("observed_at", report.observedAt).put("event_time_ms", report.eventTimeMillis)
             .apply { report.failureReason?.let { put("failure_reason", it) }; report.apiOrigin?.let { put("api_origin", it) } }
 
         fun readReport(data: JSONObject): DeviceReport = DeviceReport(
             data.getString("id"), data.getString("status"),
             data.optString("failure_reason").takeIf { it.isNotEmpty() }, data.getLong("observed_at"),
-            data.optString("api_origin").takeIf { it.isNotEmpty() })
+            data.optString("api_origin").takeIf { it.isNotEmpty() }, data.optLong("event_time_ms", data.getLong("observed_at")*1000))
 
         private val MEDIA_PATH = Regex("/v1/device/media/([a-f0-9]{32}[.](?:jpg|png|webp|mp4))")
         private const val MEDIA_LIMIT = 24L * 1024 * 1024

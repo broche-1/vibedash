@@ -955,8 +955,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                             connected=hosted.identify(db,device_id,candidate["url"])
                             if not connected or (phase == "api_fetched" and report.get("api_origin") not in hosted.details(db,device_id,connected[0])["network_origins"]):
                                 raise ValueError("Probe evidence must belong to this hosted app and an approved API origin.")
-                        progress.record(db,device_id,identifier,phase,report.get("observed_at"),report.get("api_origin"))
-                        if phase in ("active","failed"):
+                        observed=report.get("observed_at",int(time.time()))
+                        if phase != "api_fetched" and report.get("event_time_ms") is not None:
+                            observed=report["event_time_ms"]/1000
+                        latest=db.execute("SELECT MAX(observed_at) FROM deployment_observations WHERE device_id=? AND deployment_id=? AND phase IN ('active','failed')",(device_id,identifier)).fetchone()[0]
+                        progress.record(db,device_id,identifier,phase,observed,report.get("api_origin"))
+                        if phase in ("active","failed") and (latest is None or observed>=latest):
                             db.execute("UPDATE deployments SET status=? WHERE device_id=? AND id=?",(phase,device_id,identifier))
                             if report.get("failure_reason"):
                                 db.execute("INSERT INTO deployment_failures VALUES (?,?,?) ON CONFLICT(device_id,deployment_id) DO UPDATE SET reason=excluded.reason",(device_id,identifier,report["failure_reason"]))

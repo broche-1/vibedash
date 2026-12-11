@@ -65,6 +65,15 @@ class ProgressTests(unittest.TestCase):
         self.assertIn(b'Retry-After: 2',headers)
         self.assertEqual(self.assignment(self.tablet)[1],{'url':None})
 
+    def test_delayed_old_acknowledgement_cannot_erase_a_new_failure(self):
+        self.configure();self.upload();self.assign()
+        now=int(time.time()*1000)
+        for phase,at in [('active',now-2000),('failed',now),('active',now-1000)]:
+            self.assertEqual(self.http('POST','/v1/device/report',f'Bearer {self.tablet}',data={'reports':[{'id':'b'*32,'status':phase,'event_time_ms':at}]})[0],200)
+        result=self.request('GET','/v1/agent/deployments/'+'b'*32,self.agent)[1]
+        self.assertEqual(result['status'],'failed')
+        self.assertEqual(result['readiness']['phase'],'failed')
+
     def test_explicit_assign_kind_preserves_household_label_on_update(self):
         self.configure();self.upload()
         with closing(registry.connect(self.db)) as db,db:
