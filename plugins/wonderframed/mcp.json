@@ -1,0 +1,22 @@
+{
+  "$schema": "https://agent-plugins.org/schemas/1.0.0/mcp.schema.json",
+  "mcpServers": {
+    "wonderframed": {
+      "type": "streamable-http",
+      "url": "https://vibedash-registry.onrender.com/mcp",
+      "extensions": {
+        "com.openai": {
+          "auth": {
+            "type": "oauth",
+            "authorizationUrl": "https://vibedash-registry.onrender.com/oauth/authorize",
+            "tokenUrl": "https://vibedash-registry.onrender.com/oauth/token",
+            "client": {"mode": "cimd"},
+            "resource": "https://vibedash-registry.onrender.com/mcp",
+            "baseScopes": ["tablet:manage"],
+            "defaultScopes": ["tablet:manage"]
+          }
+        }
+      }
+    }
+  }
+}

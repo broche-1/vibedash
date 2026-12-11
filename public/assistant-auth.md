@@ -8,9 +8,13 @@ Use your platform's supported connector and secure credential vault. Raw bearer 
 
 Connection is separate from dashboard creation, publishing, and optional tile PIN configuration. During connection, make only the harmless authenticated read described below.
 
+## ChatGPT Dots
+
+ChatGPT and Dots use the [Wonderframed MCP plugin connection](https://vibedash-phi.vercel.app/chatgpt-connection.md), rather than a raw REST credential in a conversation. The supported OpenAI CIMD client is verified from its public metadata; customers do not manually register a client. Existing registered-client flows, including Muse, remain available.
+
 ## OAuth authorization code with S256 PKCE
 
-The registry implements OAuth authorization code for explicitly registered public clients using S256 PKCE. Client registration is an operator step, not dynamic registration. An assistant provider must supply its actual client ID and exact HTTPS callback URL to the Wonderframed operator. Do not invent a client ID or callback. This implementation is available in source; check discovery on the deployed registry before claiming it is enabled. Muse end-to-end compatibility has not yet been verified.
+The registry implements OAuth authorization code for explicitly registered public clients using S256 PKCE. Client registration is an operator step, not dynamic registration. An assistant provider must supply its actual client ID and exact HTTPS callback URL to the Wonderframed operator. Do not invent a client ID or callback. Check discovery on the deployed registry before claiming a capability is enabled. A pilot Muse connection to Tab A8 completed and returned the expected device name and ID; other client configurations still need their own verification.
 
 Use the **registry origin from the household's setup link**, not the public documentation host. Current household registry origin: `https://vibedash-registry.onrender.com`. Verify this matches the setup link; do not send a credential to an unrelated host or follow cross-host redirects with credentials.
 
@@ -52,6 +56,6 @@ Set `WONDERFRAMED_OAUTH_CLIENTS` on the registry service to a JSON object, for e
 {"registered-client-id":{"name":"Assistant name","redirect_uris":["https://provider.example/oauth/callback"]}}
 ```
 
-The example is a placeholder, not a working Muse registration. Obtain the actual values from the provider's connector configuration. Redirects are exact matches, with no wildcard registration. Only HTTPS callbacks are accepted. No client secret is used; S256 PKCE is mandatory. Clients requiring confidential-client authentication, refresh tokens, or dynamic registration are not supported by this version.
+The example is a placeholder, not a working Muse registration. Obtain the actual values from the provider's connector configuration. Redirects are exact matches, with no wildcard registration. Only HTTPS callbacks are accepted. No client secret is used; S256 PKCE is mandatory. Clients requiring confidential-client authentication, refresh tokens, or dynamic registration are not supported by this version. The pinned OpenAI CIMD identity is handled separately from this operator registration map.
 
 Security design follows [OAuth 2.0 Security Best Current Practice (RFC 9700)](https://www.rfc-editor.org/rfc/rfc9700.html). Existing Google sign-in identifies the owner; it is separate from the assistant's OAuth grant.

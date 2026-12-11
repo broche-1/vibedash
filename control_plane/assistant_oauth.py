@@ -12,10 +12,51 @@ import os
 import re
 import secrets
 import time
+import threading
+from urllib.request import Request
+from urllib.error import URLError
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 SCOPE = 'tablet:manage'
 TOKEN_SECONDS = 30 * 24 * 60 * 60
+OPENAI_CLIENT = 'https://chatgpt.com/oauth/client.json'
+OPENAI_CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect'
+_metadata_lock = threading.Lock()
+_metadata_cache = None
+
+
+def openai_client():
+    # Pinned public document only: no user-controlled fetch URLs or redirects.
+    global _metadata_cache
+    if __package__:
+        from .portal_auth import google_http
+    else:
+        from portal_auth import google_http
+    with _metadata_lock:
+        if _metadata_cache and _metadata_cache[0] > time.monotonic():
+            return _metadata_cache[1]
+        try:
+            with google_http.open(Request(OPENAI_CLIENT, headers={'Accept': 'application/json'}), timeout=5) as response:
+                raw = response.read(16385)
+                if len(raw) > 16384:
+                    raise ValueError('Client metadata too large.')
+                data = json.loads(raw)
+            if (data.get('client_id') != OPENAI_CLIENT or
+                    data.get('redirect_uris') != [OPENAI_CALLBACK] or
+                    'none' not in data.get('token_endpoint_auth_methods_supported', [])):
+                raise ValueError('Unexpected OpenAI client metadata.')
+        except (URLError, TimeoutError, ValueError, TypeError, AttributeError) as error:
+            raise ValueError('OpenAI client metadata could not be verified.') from error
+        client = {'name': 'ChatGPT', 'redirect_uris': [OPENAI_CALLBACK]}
+        _metadata_cache = (time.monotonic() + 300, client)
+        return client
+
+
+def client_for(identifier):
+    if identifier == OPENAI_CLIENT:
+        return openai_client()
+    return clients().get(identifier)
+
 
 
 def initialize(db):
@@ -25,11 +66,14 @@ def initialize(db):
         expires_at INTEGER NOT NULL)''')
     db.execute('''CREATE TABLE IF NOT EXISTS assistant_oauth_tokens (
         token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)''')
+    # Separate bindings preserve the existing table layouts for rollback compatibility.
+    db.execute('CREATE TABLE IF NOT EXISTS assistant_oauth_resources (identifier_hash TEXT PRIMARY KEY, resource TEXT NOT NULL)')
     now = int(time.time())
     db.execute('DELETE FROM assistant_oauth_codes WHERE expires_at <= ?', (now,))
     db.execute('DELETE FROM agent_memberships WHERE token_hash IN (SELECT token_hash FROM assistant_oauth_tokens WHERE expires_at <= ?)', (now,))
     db.execute('DELETE FROM agent_credentials WHERE token_hash IN (SELECT token_hash FROM assistant_oauth_tokens WHERE expires_at <= ?)', (now,))
     db.execute('DELETE FROM assistant_oauth_tokens WHERE expires_at <= ? OR token_hash NOT IN (SELECT token_hash FROM agent_credentials)', (now,))
+    db.execute('DELETE FROM assistant_oauth_resources WHERE identifier_hash NOT IN (SELECT code_hash FROM assistant_oauth_codes UNION SELECT token_hash FROM assistant_oauth_tokens)')
 
 
 def clients():
@@ -51,10 +95,13 @@ def clients():
     return configured
 
 
-def authorization(params):
-    client = clients().get(params.get('client_id'))
+def authorization(params, resource=None):
+    client = client_for(params.get('client_id'))
     if not client or params.get('redirect_uri') not in client['redirect_uris']:
         raise ValueError('Unknown assistant or callback. The connector must be registered first.')
+    if ((params.get('resource') and params.get('resource') != resource) or
+            (params.get('client_id') == OPENAI_CLIENT and (not resource or params.get('resource') != resource))):
+        raise ValueError('Use the canonical MCP resource.')
     if (params.get('response_type') != 'code' or params.get('scope') != SCOPE or
             params.get('code_challenge_method') != 'S256' or
             not re.fullmatch(r'[A-Za-z0-9_-]{43}', params.get('code_challenge', '')) or
@@ -66,25 +113,29 @@ def authorization(params):
 def exchange(db, params, hash_token, now):
     if params.get('grant_type') != 'authorization_code':
         raise ValueError('unsupported_grant_type')
-    if params.get('client_id') not in clients():
-        raise ValueError('invalid_client')
     code = params.get('code', '')
     verifier = params.get('code_verifier', '')
     if not re.fullmatch(r'[A-Za-z0-9._~-]{43,128}', verifier):
         raise ValueError('invalid_grant')
-    row = db.execute('SELECT client_id,redirect_uri,challenge,device_id,subject,expires_at FROM assistant_oauth_codes WHERE code_hash=?', (hash_token(code),)).fetchone()
+    row = db.execute("SELECT c.client_id,c.redirect_uri,c.challenge,c.device_id,c.subject,c.expires_at,COALESCE(r.resource, '') FROM assistant_oauth_codes c LEFT JOIN assistant_oauth_resources r ON r.identifier_hash=c.code_hash WHERE c.code_hash=?", (hash_token(code),)).fetchone()
     challenge = base64.urlsafe_b64encode(hashlib.sha256(verifier.encode('ascii')).digest()).decode().rstrip('=')
     if (not row or row[0] != params.get('client_id') or row[1] != params.get('redirect_uri') or
-            row[1] not in clients()[row[0]]['redirect_uris'] or row[5] <= now or
+            row[5] <= now or row[6] != params.get('resource', '') or
             not hmac.compare_digest(row[2], challenge) or
             not db.execute('SELECT 1 FROM device_owners WHERE device_id=? AND subject=?', (row[3], row[4])).fetchone()):
         raise ValueError('invalid_grant')
+    client = client_for(params.get('client_id'))
+    if not client or row[1] not in client['redirect_uris']:
+        raise ValueError('invalid_client')
     db.execute('DELETE FROM assistant_oauth_codes WHERE code_hash=?', (hash_token(code),))
+    db.execute('DELETE FROM assistant_oauth_resources WHERE identifier_hash=?', (hash_token(code),))
     token = secrets.token_urlsafe(32)
     digest = hash_token(token)
     db.execute('INSERT INTO agent_credentials VALUES (?,?)', (digest, row[3]))
     db.execute('INSERT INTO agent_memberships VALUES (?,?)', (digest, row[4]))
     db.execute('INSERT INTO assistant_oauth_tokens VALUES (?,?)', (digest, now + TOKEN_SECONDS))
+    if row[6]:
+        db.execute('INSERT INTO assistant_oauth_resources VALUES (?,?)', (digest, row[6]))
     return {'access_token': token, 'token_type': 'Bearer', 'expires_in': TOKEN_SECONDS, 'scope': SCOPE}
 
 
@@ -98,6 +149,8 @@ class HandlerMixin:
             return True
         if route == '/.well-known/oauth-authorization-server' and method == 'GET':
             self.send_json(200, {'issuer': self.app_origin,
+                'authorization_response_iss_parameter_supported': True,
+                'client_id_metadata_document_supported': True,
                 'authorization_endpoint': self.app_origin + '/oauth/authorize',
                 'token_endpoint': self.app_origin + '/oauth/token',
                 'response_types_supported': ['code'], 'grant_types_supported': ['authorization_code'],
@@ -106,7 +159,7 @@ class HandlerMixin:
             return True
         if route == '/oauth/token' and method == 'POST':
             try:
-                params = self.portal_form(max_fields=6)
+                params = self.portal_form(max_fields=8)
                 with self.app_connect() as db, db:
                     db.execute('BEGIN IMMEDIATE')
                     result = exchange(db, params, self.app_hash, int(time.time()))
@@ -120,13 +173,13 @@ class HandlerMixin:
             return True
         try:
             if method == 'GET':
-                query = parse_qs(urlsplit(self.path).query, strict_parsing=True, max_num_fields=8)
+                query = parse_qs(urlsplit(self.path).query, strict_parsing=True, max_num_fields=16)
                 if any(len(v) != 1 for v in query.values()):
                     raise ValueError('Repeated authorization parameter.')
                 params = {k: v[0] for k, v in query.items()}
             else:
-                params = self.portal_form(max_fields=12)
-            client = authorization(params)
+                params = self.portal_form(max_fields=16)
+            client = authorization(params, self.app_origin + '/mcp')
         except (ValueError, UnicodeError, TypeError, KeyError):
             self.send_json(400, {'error': 'invalid_request', 'error_description': 'Use a registered connector, exact callback, and S256 PKCE.'})
             return True
@@ -156,11 +209,15 @@ class HandlerMixin:
                 code = secrets.token_urlsafe(32)
                 db.execute('INSERT INTO assistant_oauth_codes VALUES (?,?,?,?,?,?,?)',
                     (self.app_hash(code), params['client_id'], callback, params['code_challenge'], device, account.subject, int(time.time()) + 120))
+                if params.get('resource'):
+                    db.execute('INSERT INTO assistant_oauth_resources VALUES (?,?)', (self.app_hash(code), params['resource']))
                 self.redirect(callback + separator + urlencode({'code': code, 'state': params['state'], 'iss': self.app_origin}))
                 return True
             rows = db.execute('SELECT device_id,name FROM device_owners WHERE subject=?', (account.subject,)).fetchall()
         hidden = ''.join(f'<input type="hidden" name="{key}" value="{escape(params[key], quote=True)}">' for key in
             ('client_id', 'redirect_uri', 'response_type', 'scope', 'state', 'code_challenge', 'code_challenge_method'))
+        if params.get('resource'):
+            hidden += '<input type="hidden" name="resource" value="' + escape(params['resource'], quote=True) + '">'
         options = ''.join(f'<option value="{escape(device, quote=True)}">{escape(name)}</option>' for device, name in rows)
         self.household_page(f'<h1>Connect {escape(client["name"])}</h1><p>Choose the tablet this assistant may manage. It can read tablet status, replace content, change tile protection, and manage household access. Approve only an assistant you trust with full tablet access.</p><p>Your existing tablet pairing and saved content stay in place. Access expires after 30 days; you can revoke it under Access &amp; removal.</p><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{account.csrf}"><label>Tablet <select name="device">{options}</select></label><button name="decision" value="approve">Allow tablet access</button><button name="decision" value="deny">Cancel</button></form>', form_redirect=params['redirect_uri'])
         return True
