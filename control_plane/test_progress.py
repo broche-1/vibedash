@@ -57,6 +57,14 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(self.request('GET','/v1/agent/deployments/'+'b'*32,self.agent)[1]['status'],'active')
         self.assertEqual(self.request('GET','/v1/agent/deployments/'+'d'*32,self.agent)[1]['readiness']['phase'],'loading')
 
+    def test_unavailable_route_has_retry_after_and_does_not_reassign(self):
+        self.configure()
+        with patch.object(self.handler,'app_origin',None):
+            status,headers,_=self.http('GET','/portal/apps?device=kitchen')
+        self.assertEqual(status,503)
+        self.assertIn(b'Retry-After: 2',headers)
+        self.assertEqual(self.assignment(self.tablet)[1],{'url':None})
+
     def test_explicit_assign_kind_preserves_household_label_on_update(self):
         self.configure();self.upload()
         with closing(registry.connect(self.db)) as db,db:

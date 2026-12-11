@@ -967,6 +967,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             except (ValueError, TypeError):
                 self.send_json(400,{"error":"Invalid device observation or probe evidence."})
 
+        def send_error(self, code, message=None, explain=None):
+            if code in (429,503):
+                self.send_json(code,{"error":message or self.responses[code][0]})
+            else:
+                super().send_error(code,message,explain)
+
         def send_json(self, status, payload):
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
 
