@@ -939,13 +939,13 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         def send_json(self, status, payload):
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
 
-        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False, form_redirect=None, cookies=()):
+        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False, form_redirect=None, cookies=(), referrer_policy="no-referrer"):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Referrer-Policy", referrer_policy)
             for cookie in cookies:
                 self.send_header('Set-Cookie', cookie)
             form_action = "'self' https://accounts.google.com" if google_login else "'self'"

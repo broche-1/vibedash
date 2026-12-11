@@ -65,9 +65,18 @@ class ReviewerTest(unittest.TestCase):
             self.assertIsNone(db.execute('SELECT 1 FROM device_heartbeats WHERE device_id=?',(reviewer.DEVICE,)).fetchone())
 
     def test_password_csrf_redirect_and_rate_limit(self):
+        _,headers,body=self.http('GET','/review')
+        self.assertIn(b'Referrer-Policy: same-origin',headers)
+        nonce=re.search(rb'name="nonce" value="([^"]+)"',body).group(1).decode()
+        form={'nonce':nonce,'username':reviewer.USERNAME,'password':self.password,'oauth_return':''}
+        for origin in ('null','https://evil.example'):
+            self.assertEqual(self.http('POST','/review/login',form=form,
+                cookie=reviewer.COOKIE+'='+nonce,extra='Origin: '+origin+'\r\n')[0],400)
+        self.assertEqual(self.http('POST','/review/login',form=form,
+            cookie=reviewer.COOKIE+'='+nonce,extra='Origin: https://registry.example\r\n')[0],303)
         self.assertEqual(self.http('POST','/review/login',form={'password':self.password})[0],400)
         self.assertEqual(self.login(oauth_return='https://evil.example')[0],400)
-        for _ in range(10):
+        for _ in range(9):  # The valid same-origin login above consumes one attempt.
             status,headers,body=self.login(password='wrong')
             self.assertEqual(status,200)
             self.assertIn(b'Sign-in failed',body)
