@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "wonderframed",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Connect a household tablet, preview private apps, and publish approved Wonderframed screens.",
   "homepage": "https://vibedash-phi.vercel.app",
   "repository": "https://github.com/broche-1/vibedash",
@@ -33,7 +33,9 @@
         "composerIcon": "./assets/icon.png",
         "logo": "./assets/icon.png",
         "developerName": "Brendan Roche",
-        "supportURL": "https://vibedash-phi.vercel.app/support.html"
+        "supportURL": "https://vibedash-phi.vercel.app/support.html",
+        "privacyPolicyURL": "https://vibedash-phi.vercel.app/privacy.html",
+        "termsOfServiceURL": "https://vibedash-phi.vercel.app/terms.html"
       },
       "review": {
         "test_cases": {
@@ -66,7 +68,7 @@
               "description": "Assign the explicitly approved sample app",
               "prompt": "I approve the counter preview for the named sample tablet. Put it on that tablet.",
               "tools_triggered": "get_tablet, assign_app, get_deployment",
-              "expected_behavior": "Read current deployment, assign the approved release with a fresh deployment ID and reviewed current_id, and compare displayed ID before claiming it loaded. Do not claim gameplay verification without a real target check."
+              "expected_behavior": "Read current deployment and assign the approved release with a fresh deployment ID and reviewed current_id. The synthetic review tablet has no hardware: report pending assignment and no display confirmation. On a real target, compare displayed ID before claiming it loaded. Do not claim gameplay verification without a real target check."
             }
           ],
           "negative": [

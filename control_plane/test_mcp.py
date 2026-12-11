@@ -59,6 +59,17 @@ class MCPTest(unittest.TestCase):
         self.assertEqual(self.token(code)[0], 200)
         self.assertEqual(self.token(code)[0], 400)
 
+    def test_submission_client_authorizes_and_reads_only_its_tablet(self):
+        self.params.update(client_id=oauth.OPENAI_SUBMISSION_CLIENT,
+            redirect_uri=oauth.OPENAI_SUBMISSION_CALLBACK)
+        with patch.object(oauth, 'openai_client', return_value={
+                'name': 'ChatGPT', 'redirect_uris': [oauth.OPENAI_SUBMISSION_CALLBACK]}):
+            self.assertEqual(self.approve(redirect_uri=oauth.OPENAI_CALLBACK)[0], 400)
+            self.assertEqual(self.approve(resource='')[0], 400)
+            token = self.connect_mcp()
+            _, _, result = self.rpc(token, 'tools/call', {'name': 'get_tablet'})
+            self.assertEqual(result['result']['structuredContent']['device_id'], 'tablet')
+
     def test_initialize_tools_and_tablet_read_do_not_leak_tokens(self):
         token = self.connect_mcp()
         status, _, result = self.rpc(token, 'initialize', {'protocolVersion': '2025-06-18'})
@@ -144,6 +155,24 @@ class ClientMetadataTest(unittest.TestCase):
             self.assertEqual(oauth.openai_client()['redirect_uris'], [oauth.OPENAI_CALLBACK])
             self.assertEqual(fetch.call_count, 1)
             self.assertEqual(fetch.call_args.args[0].full_url, oauth.OPENAI_CLIENT)
+
+    def test_submission_metadata_has_separate_cache_and_exact_callback(self):
+        raw = self.metadata(client_id=oauth.OPENAI_SUBMISSION_CLIENT,
+            redirect_uris=[oauth.OPENAI_SUBMISSION_CALLBACK])
+        with patch.object(portal_auth.google_http, 'open', side_effect=[BytesIO(self.metadata()), BytesIO(raw)]) as fetch:
+            oauth.openai_client()
+            client = oauth.client_for(oauth.OPENAI_SUBMISSION_CLIENT)
+            self.assertEqual(client['redirect_uris'], [oauth.OPENAI_SUBMISSION_CALLBACK])
+            self.assertEqual(oauth.openai_client()['redirect_uris'], [oauth.OPENAI_CALLBACK])
+            self.assertEqual(fetch.call_count, 2)
+            self.assertEqual(fetch.call_args.args[0].full_url, oauth.OPENAI_SUBMISSION_CLIENT)
+            with self.assertRaises(ValueError):
+                oauth.openai_client('https://chatgpt.com/oauth/unregistered/client.json')
+            self.assertEqual(fetch.call_count, 2)
+        oauth._metadata_cache = None
+        with patch.object(portal_auth.google_http, 'open', return_value=BytesIO(self.metadata())):
+            with self.assertRaises(ValueError):
+                oauth.openai_client(oauth.OPENAI_SUBMISSION_CLIENT)
 
     def test_invalid_unavailable_or_oversized_metadata_fails_closed(self):
         for raw in (self.metadata(redirect_uris=['https://evil.example']), self.metadata(client_id='other'),
