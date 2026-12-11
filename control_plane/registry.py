@@ -352,6 +352,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     if portal_password is not None and google_signin is not None:
         raise ValueError("Configure either the bench operator or customer accounts.")
     assistant_oauth.clients()  # Reject invalid operator callback registration at startup.
+    agent_connect.public_chatgpt_plugin_url()
     # Media previews can hold a read transaction while streaming to a slow client.
     with closing(connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL").fetchone()
@@ -597,6 +598,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.path == "/.well-known/openai-apps-challenge":
+                # Public domain-ownership proof for the OpenAI plugin draft;
+                # this is not a credential and grants no tablet access.
+                self.send_body(200, "text/plain; charset=utf-8",
+                    b"e3iNjEWAZyFb0bi_5Q1v4gWIX3z6tWH29hipRnAVcR4")
+                return
             if self.dispatch_mcp("GET"):
                 return
             if self.dispatch_assistant_oauth("GET"):
@@ -1088,6 +1095,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
 
         def assistant_launch(self, provider, label=None):
             name, _, launch = agent_connect.PROVIDERS[provider]
+            if provider == "dots":
+                launch = agent_connect.public_chatgpt_plugin_url()
             if launch:
                 return f'<a class="button" href="{launch}" target="_blank" rel="noopener noreferrer">{escape(label or ("Open " + name))}</a>'
             return ""
@@ -1103,6 +1112,23 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             launch_link = self.assistant_launch(connection.provider)
             if connected:
                 self.starter_page(connection.device_name, f"{name} is connected", connection.provider)
+                return
+            if connection.provider == "dots":
+                listing = agent_connect.public_chatgpt_plugin_url()
+                if listing:
+                    steps = ('<section><h2>1. Install Wonderframed in ChatGPT</h2>'
+                             f'<p><a class="button" href="{escape(listing, quote=True)}" target="_blank" rel="noopener noreferrer">Open Wonderframed in ChatGPT</a></p>'
+                             '<p>Use the ChatGPT account that owns your Dot. Install Wonderframed and choose Connect.</p></section>'
+                             '<section><h2>2. Approve your tablet</h2><p>Sign in with the same Google account you used here. Choose '
+                             + escape(connection.device_name) + ' and approve access. ChatGPT can manage the selected tablet; access lasts 30 days before reconnecting.</p></section>'
+                             '<section><h2>3. Check the connection with your Dot</h2><p>Ask: “Use Wonderframed to check my tablet’s name and current display. Don’t change anything.”</p>'
+                             '<p>Confirm it names the correct tablet before asking for a new screen. Approving access alone does not mean a screen has been published.</p></section>')
+                else:
+                    steps = ('<section><h2>Not available for new accounts yet</h2>'
+                             '<p>Your tablet is paired. The Wonderframed plugin for ChatGPT is not publicly available yet. Come back once it is published to connect your Dot.</p>'
+                             '<p>You do not need to create a connector or copy a setup code.</p></section>')
+                template = Template((portal_files / "dots-connect.html").read_text(encoding="utf-8"))
+                self.send_body(status, "text/html; charset=utf-8", template.substitute(device=escape(connection.device_name), steps=steps).encode())
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
             prompt = ("Please connect to my Wonderframed tablet. First read the provider's authentication documentation: "
