@@ -64,6 +64,11 @@ class MCPTest(unittest.TestCase):
             redirect_uri=oauth.OPENAI_SUBMISSION_CALLBACK)
         with patch.object(oauth, 'openai_client', return_value={
                 'name': 'ChatGPT', 'redirect_uris': [oauth.OPENAI_SUBMISSION_CALLBACK]}):
+            from urllib.parse import urlencode
+            _,headers,_=self.http('GET','/oauth/authorize?'+urlencode(self.params),cookie=self.cookie)
+            self.assertIn(b"form-action 'self' https://chatgpt.com https://platform.openai.com;",headers)
+            _,ordinary_headers,_=self.http('GET','/portal',cookie=self.cookie)
+            self.assertNotIn(b'https://platform.openai.com',ordinary_headers)
             self.assertEqual(self.approve(redirect_uri=oauth.OPENAI_CALLBACK)[0], 400)
             self.assertEqual(self.approve(resource='')[0], 400)
             token = self.connect_mcp()
