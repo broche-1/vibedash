@@ -73,6 +73,7 @@ class InteractiveTests(unittest.TestCase):
         first = self.upload()[1]
         self.assertEqual(first['sha256'], self.upload()[1]['sha256'])
         self.assertEqual(first['validation']['task_verified'], False)
+        self.assertIn('single_file', first['validation']['checks'])
         self.assertEqual(self.upload({**self.payload, 'html': HTML+'<!-- changed -->'})[0], 409)
         self.assertEqual(self.http('GET', '/v1/agent/apps/'+self.identifier)[0], 401)
         self.assertEqual(self.http('GET', '/v1/agent/apps/'+self.identifier, f'Bearer {self.other_agent}')[0], 404)

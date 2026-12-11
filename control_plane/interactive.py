@@ -282,7 +282,7 @@ class HandlerMixin:
                     delivery, origins = hosted.validate_request(db, self.hosted_config, device_id, identifier, app_id, data)
                     result = save(db, device_id, identifier, app_id, data.get('title'), data.get('html'))
                     hosted.save(db, self.hosted_config, device_id, identifier, delivery, origins)
-                    result = find(db, device_id, identifier)
+                    result.update(hosted.details(db, device_id, identifier))
                     if delivery == 'hosted':
                         result['validation']['limitations'] = hosted.capabilities(self.hosted_config)['limitations']
                     status = 201
