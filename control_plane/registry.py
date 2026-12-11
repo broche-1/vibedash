@@ -17,6 +17,10 @@ import sqlite3
 from string import Template
 from tempfile import TemporaryFile
 import time
+try:
+    from . import reviewer
+except ImportError:
+    import reviewer
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
@@ -353,9 +357,15 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         raise ValueError("Configure either the bench operator or customer accounts.")
     assistant_oauth.clients()  # Reject invalid operator callback registration at startup.
     agent_connect.public_chatgpt_plugin_url()
+    review_login = reviewer.configured()
+    if review_login and not google_signin:
+        raise ValueError("Reviewer login requires the HTTPS customer registry.")
     # Media previews can hold a read transaction while streaming to a slow client.
     with closing(connect(path)) as db:
         db.execute("PRAGMA journal_mode=WAL").fetchone()
+        if review_login:
+            with db:
+                review_login.initialize(db)
     hosting = hosted.configure(google_signin.origin if google_signin else None)
     csrf = secrets.token_urlsafe(32)
     portal_files = Path(__file__).with_name("portal")
@@ -528,6 +538,15 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.send_error(404)
 
         def do_POST(self):
+            if review_login and self.path == '/review/login':
+                review_login.submit(self)
+                return
+            if (review_login and self.path.startswith('/portal/') and
+                    self.path != '/portal/logout' and review_login.is_session(self)):
+                # Reviewers use MCP for sample writes; they cannot claim devices,
+                # accept household invitations, or mutate portal account access.
+                self.send_error(403)
+                return
             if self.dispatch_mcp("POST"):
                 return
             if self.dispatch_assistant_oauth("POST"):
@@ -598,6 +617,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if review_login and self.path == '/review':
+                review_login.page(self)
+                return
             if self.path == "/.well-known/openai-apps-challenge":
                 # Public domain-ownership proof for the OpenAI plugin draft;
                 # this is not a credential and grants no tablet access.
@@ -917,13 +939,15 @@ def serve(path, host, port, portal_password=None, google_signin=None):
         def send_json(self, status, payload):
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
 
-        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False, form_redirect=None):
+        def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False, form_redirect=None, cookies=()):
             self.send_response(status)
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", "no-referrer")
+            for cookie in cookies:
+                self.send_header('Set-Cookie', cookie)
             form_action = "'self' https://accounts.google.com" if google_login else "'self'"
             if form_redirect:
                 # Only the OAuth consent renderer supplies a validated registered callback.
@@ -966,6 +990,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     if urlsplit(self.path).path == "/oauth/authorize":
                         field = '<input type="hidden" name="oauth_return" value="' + escape(self.path, quote=True) + '">'
                         login = login.replace(b'<button>', field.encode() + b'<button>', 1)
+                    if review_login:
+                        login = login.replace(b'</main>', b'<p><a href="/review">Reviewer demo sign-in</a> (sample data only)</p></main>')
                     self.send_body(200, "text/html; charset=utf-8", login, google_login=True)
                 else:
                     self.redirect("/portal")
