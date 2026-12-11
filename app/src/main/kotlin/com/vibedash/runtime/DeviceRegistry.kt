@@ -19,13 +19,15 @@ internal class DeviceRegistry private constructor(
         .digest("${base.resolve("/v1/device/assignment")}\n$token".toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+    @Volatile var surface = "idle"
+    @Volatile var launcherRevision: Int? = null
+
     sealed interface State {
         data class Pairing(val code: String) : State
-        data class Assigned(val url: Uri?, val deploymentId: String?, val launcherRevision: Int? = null) : State
+        data class Assigned(val url: Uri?, val deploymentId: String?, val launcherRevision: Int? = null, val hosted: Boolean = false) : State
         data object Unpaired : State
     }
 
-    data class Report(val id: String, val status: String, val failureReason: String?)
 
     private class UnpairedDevice : IllegalStateException()
 
@@ -140,14 +142,13 @@ internal class DeviceRegistry private constructor(
         val url = if (value == JSONObject.NULL) null else requireNotNull(parseAppUrl(value as String))
         val id = if (payload.isNull("deployment_id")) null else payload.getString("deployment_id")
         require(id == null || (url != null && id.matches(Regex("[a-f0-9]{32}"))))
-        return State.Assigned(url, id, payload.optJSONObject("launcher")?.takeIf { it.optBoolean("enabled") }?.getInt("revision"))
+        return State.Assigned(url, id, payload.optJSONObject("launcher")?.takeIf { it.optBoolean("enabled") }?.getInt("revision"), payload.optBoolean("hosted"))
     }
 
     fun fetchLauncher(): JSONObject = requireNotNull(request("/v1/device/launcher"))
 
-    fun report(report: Report) {
-        val body = JSONObject().put("id", report.id).put("status", report.status)
-        report.failureReason?.let { body.put("failure_reason", it) }
+    fun report(reports: List<DeviceReport>) {
+        val body = JSONObject().put("reports", org.json.JSONArray(reports.map(::reportJson)))
         requireNotNull(request("/v1/device/report", method = "POST", body = body))
     }
 
@@ -165,11 +166,14 @@ internal class DeviceRegistry private constructor(
             connection.setRequestProperty("Authorization", "Bearer $token")
             if (path == "/v1/device/assignment") {
                 connection.setRequestProperty("X-VibeDash-Displayed-Deployment", displayedId ?: "none")
+                connection.setRequestProperty("X-Wonderframed-Surface", surface)
+                launcherRevision?.let { connection.setRequestProperty("X-Wonderframed-Launcher-Revision", it.toString()) }
                 connection.setRequestProperty("X-VibeDash-Runtime", JSONObject()
                     .put("android_sdk", android.os.Build.VERSION.SDK_INT)
                     .put("vibedash_version", BuildConfig.VERSION_NAME)
                     .put("webview_version", android.webkit.WebView.getCurrentWebViewPackage()?.versionName ?: "unknown")
-                    .put("launcher_v1", true).put("managed_apps_v1", true).toString())
+                    .put("launcher_v1", true).put("managed_apps_v1", true)
+                    .put("deployment_observations_v1", true).put("hosted_probe_v1", true).toString())
             }
             connection.requestMethod = method
             if (body != null) {
@@ -206,6 +210,15 @@ internal class DeviceRegistry private constructor(
         if (canPair) withLocalIdentity(context, base, renew = true) else null
 
     companion object {
+        fun reportJson(report: DeviceReport): JSONObject = JSONObject()
+            .put("id", report.id).put("status", report.status).put("observed_at", report.observedAt)
+            .apply { report.failureReason?.let { put("failure_reason", it) }; report.apiOrigin?.let { put("api_origin", it) } }
+
+        fun readReport(data: JSONObject): DeviceReport = DeviceReport(
+            data.getString("id"), data.getString("status"),
+            data.optString("failure_reason").takeIf { it.isNotEmpty() }, data.getLong("observed_at"),
+            data.optString("api_origin").takeIf { it.isNotEmpty() })
+
         private val MEDIA_PATH = Regex("/v1/device/media/([a-f0-9]{32}[.](?:jpg|png|webp|mp4))")
         private const val MEDIA_LIMIT = 24L * 1024 * 1024
 

@@ -217,3 +217,7 @@ The APK came from `chrome-android/apks/SystemWebView.apk` in the official archiv
 After obtaining a suitable official development build, use `adb install -r <apk>`, `adb shell cmd webviewupdate set-webview-implementation com.android.webview`, restart Wonderframed, and verify the active provider with `adb shell dumpsys webviewupdate`. To return to the retained Google provider, select `com.google.android.webview` and restart Wonderframed. Do not clear app data or unpair the tablet as part of a provider update. On household devices, use official supported WebView/Chrome and OS update channels instead.
 
 The updated provider fixed the Muse shell styling, and the household later confirmed the game loaded. An initial blank-frame check was premature; account-state dependence was not established. Test the app itself after every provider change; do not treat a successful provider switch as application verification.
+
+### Agent feedback and deployment observations
+
+Deployment reads expose staged readiness, timestamps, device check-in, and explicit Home state on supporting runtimes. Runtime 0.3.5 preserves acknowledgement reports across Home/retries and adds isolated hosted-frame/API observations. Existing visible-page heartbeats reconcile lost legacy acknowledgements. Optional assign-time tile kinds, delivery-mode app identity rules, transient-error retries, and incomplete OAuth connection notices are documented in [agent observability and recovery](docs/agent-observability.md).

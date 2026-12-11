@@ -1,0 +1,115 @@
+from contextlib import closing
+import json
+import time
+import unittest
+from unittest.mock import patch
+
+from control_plane import progress, registry, launcher, assistant_oauth
+from control_plane import test_hosted as hosted_fixture
+from control_plane import test_interactive as app_fixture
+from control_plane import test_assistant_oauth as oauth_fixture
+
+
+class ProgressTests(unittest.TestCase):
+    setUp=app_fixture.InteractiveTests.setUp
+    http=app_fixture.InteractiveTests.http
+    cli=app_fixture.InteractiveTests.cli
+    request=app_fixture.InteractiveTests.request
+    assignment=app_fixture.InteractiveTests.assignment
+    configure=app_fixture.InteractiveTests.configure
+    upload=app_fixture.InteractiveTests.upload
+    assign=app_fixture.InteractiveTests.assign
+
+    def test_received_tile_is_not_downloaded_and_home_is_explicit(self):
+        self.configure();self.upload();self.assign()
+        with closing(registry.connect(self.db)) as db,db:
+            launcher.bump(db,'kitchen')
+            db.execute('UPDATE launcher_settings SET enabled=1 WHERE device_id="kitchen"')
+            launcher.add(db,'kitchen','b'*32)
+            revision=launcher.settings(db,'kitchen')[1]
+        self.http('GET','/v1/device/assignment',f'Bearer {self.tablet}',displayed='none',extra=f'X-Wonderframed-Surface: home\r\nX-Wonderframed-Launcher-Revision: {revision}\r\n')
+        data=self.request('GET','/v1/agent/deployments/'+'b'*32,self.agent)[1]
+        self.assertEqual(data['status'],'pending')
+        self.assertEqual(data['readiness']['phase'],'received')
+        self.assertTrue(data['readiness']['awaiting_open'])
+        self.assertFalse(data['readiness']['download_verified'])
+        self.assertEqual(data['device']['surface']['mode'],'home')
+        self.assertIsNotNone(data['device']['last_seen'])
+
+    def test_visible_heartbeat_repairs_lost_acknowledgement_on_old_runtime(self):
+        self.configure();self.upload();self.assign()
+        self.assertEqual(self.request('GET','/v1/agent/deployments/'+'b'*32,self.agent)[1]['status'],'pending')
+        self.http('GET','/v1/device/assignment',f'Bearer {self.tablet}',displayed='b'*32)
+        result=self.request('GET','/v1/agent/deployments/'+'b'*32,self.agent)[1]
+        self.assertEqual(result['status'],'active')
+        self.assertIn('displayed',result['readiness']['stages'])
+        self.assertFalse(result['readiness']['inner_rendered'])
+
+    def test_batch_acknowledges_multiple_tiles_and_discards_superseded_reports(self):
+        self.configure();self.upload();self.assign()
+        with closing(registry.connect(self.db)) as db,db:
+            launcher.bump(db,'kitchen');db.execute('UPDATE launcher_settings SET enabled=1 WHERE device_id="kitchen"');launcher.add(db,'kitchen','b'*32)
+        self.upload({**self.payload,'id':'c'*32});self.assign('c'*32,'d'*32,'b'*32)
+        reports=[{'id':'b'*32,'status':'active'},{'id':'d'*32,'status':'loading'},{'id':'f'*32,'status':'active'}]
+        status,_,body=self.http('POST','/v1/device/report',f'Bearer {self.tablet}',data={'reports':reports})
+        self.assertEqual(status,200)
+        self.assertEqual(json.loads(body),{'accepted':2,'discarded':1})
+        self.assertEqual(self.request('GET','/v1/agent/deployments/'+'b'*32,self.agent)[1]['status'],'active')
+        self.assertEqual(self.request('GET','/v1/agent/deployments/'+'d'*32,self.agent)[1]['readiness']['phase'],'loading')
+
+    def test_explicit_assign_kind_preserves_household_label_on_update(self):
+        self.configure();self.upload()
+        with closing(registry.connect(self.db)) as db,db:
+            launcher.bump(db,'kitchen');db.execute('UPDATE launcher_settings SET enabled=1 WHERE device_id="kitchen"')
+        status,_,_=self.http('POST','/v1/agent/apps/'+self.identifier+'/assign',f'Bearer {self.agent}',data={'id':'b'*32,'current_id':None,'kind':'game'})
+        self.assertEqual(status,202)
+        with closing(registry.connect(self.db)) as db:
+            self.assertEqual(launcher.manifest(db,'kitchen')['items'][0]['kind'],'game')
+        self.upload({**self.payload,'id':'c'*32,'app_id':self.identifier})
+        self.assign('c'*32,'d'*32,'b'*32)
+        with closing(registry.connect(self.db)) as db:
+            self.assertEqual(launcher.manifest(db,'kitchen')['items'][0]['kind'],'game')
+
+    def test_probe_evidence_cannot_report_unapproved_origins_or_offline_apps(self):
+        self.configure();self.upload();self.assign()
+        status,_,_=self.http('POST','/v1/device/report',f'Bearer {self.tablet}',data={'reports':[{'id':'b'*32,'status':'api_fetched','api_origin':'https://evil.example.com'}]})
+        self.assertEqual(status,400)
+        self.assertEqual(self.http('POST','/v1/device/report',f'Bearer {self.other}',data={'id':'b'*32,'status':'active'})[0],409)
+
+
+class OAuthNoticeTests(unittest.TestCase):
+    setUp=oauth_fixture.AssistantOAuthTest.setUp
+    http=oauth_fixture.AssistantOAuthTest.http
+    approve=oauth_fixture.AssistantOAuthTest.approve
+    code=oauth_fixture.AssistantOAuthTest.code
+    token=oauth_fixture.AssistantOAuthTest.token
+
+    def test_incomplete_and_completed_approvals_are_visible_without_secrets(self):
+        code=self.code()
+        with closing(registry.connect(self.db)) as db:
+            self.assertIn('Waiting',assistant_oauth.connection_notice(db,'owner','tablet'))
+            self.assertIsNone(assistant_oauth.connection_notice(db,'someone-else','tablet'))
+        self.assertEqual(self.token(code)[0],200)
+        with closing(registry.connect(self.db)) as db:
+            self.assertIsNone(assistant_oauth.connection_notice(db,'owner','tablet'))
+
+    def test_expired_exchange_shows_reconnect_guidance(self):
+        self.code()
+        with closing(registry.connect(self.db)) as db,db:
+            db.execute('UPDATE assistant_oauth_attempts SET approved_at=?',(int(time.time())-121,))
+            notice=assistant_oauth.connection_notice(db,'owner','tablet')
+        self.assertIn('did not finish',notice)
+        self.assertIn('start a new connection',notice)
+
+
+class HostedProbeEvidenceTests(hosted_fixture.HostedTests):
+    def test_hosted_response_signal_is_scoped_and_not_task_attestation(self):
+        self.configure();self.upload();self.assign()
+        status,_,_=self.http('POST','/v1/device/report',f'Bearer {self.tablet}',data={'reports':[
+            {'id':'b'*32,'status':'inner_rendered'},
+            {'id':'b'*32,'status':'api_fetched','api_origin':'https://api-v3.mbta.com'}]})
+        self.assertEqual(status,200)
+        result=self.request('GET','/v1/agent/deployments/'+'b'*32,self.agent)[1]
+        self.assertTrue(result['readiness']['inner_rendered'])
+        self.assertEqual(result['readiness']['api_fetches'][0]['origin'],'https://api-v3.mbta.com')
+        self.assertEqual(result['readiness']['evidence'],'device_reported_not_task_attestation')

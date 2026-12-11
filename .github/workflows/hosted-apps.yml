@@ -14,7 +14,7 @@ jobs:
         with:
           persist-credentials: false
       - name: Backend regressions
-        run: python3 -m unittest control_plane.test_hosted control_plane.test_interactive control_plane.test_launcher control_plane.test_registry control_plane.test_mcp control_plane.test_assistant_oauth control_plane.test_household -q
+        run: python3 -m unittest discover -s control_plane -t . -q
       - name: Browser isolation and live refresh
         env:
           CHROME_BIN: /usr/bin/google-chrome

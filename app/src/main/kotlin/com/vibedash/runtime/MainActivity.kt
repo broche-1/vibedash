@@ -64,6 +64,9 @@ class MainActivity : Activity() {
         var timeout: Runnable? = null
         var download: Future<*>? = null
         var mediaFile: File? = null
+        var probe: Runnable? = null
+        var innerRendered = false
+        val apiObservations = mutableMapOf<String, Long>()
     }
 
     private lateinit var screen: FrameLayout
@@ -90,7 +93,8 @@ class MainActivity : Activity() {
     private var displayedPage: Page? = null
     private var loadingPage: Page? = null
     private var statusView: View? = null
-    private val pendingReport = AtomicReference<DeviceRegistry.Report?>()
+    private var reportOutbox: DeviceReportOutbox? = null
+    private var reportOutboxKey: String? = null
     private val displayedDeploymentId = AtomicReference<String?>()
     private var registry: DeviceRegistry? = null
     private val mediaExecutor = Executors.newSingleThreadExecutor()
@@ -171,7 +175,7 @@ class MainActivity : Activity() {
         val previousState = savedInstanceState?.takeIf {
             it.getString("pageUrl") == initialUrl.toString() && it.getString("pageId") == id
         }
-        openPage(DeviceRegistry.State.Assigned(initialUrl, id), restoring = device != null, savedState = previousState)
+        openPage(DeviceRegistry.State.Assigned(initialUrl, id, hosted = device?.let { assignments.getBoolean("${it.cacheKey}:hosted", false) } == true), restoring = device != null, savedState = previousState)
     }
 
     override fun onStart() {
@@ -194,11 +198,7 @@ class MainActivity : Activity() {
     }
 
     private fun pollDevice(device: DeviceRegistry, generation: Int, manual: Boolean = false) {
-        pendingReport.get()?.let { report ->
-            runCatching { device.report(report) }.onSuccess {
-                pendingReport.compareAndSet(report, null)
-            }
-        }
+        flushReports(device)
         val result = runCatching { device.fetchState(displayedDeploymentId.get()) }
         val library = if ((result.getOrNull() as? DeviceRegistry.State.Assigned)?.launcherRevision != null)
             runCatching { device.fetchLauncher() } else null
@@ -212,7 +212,7 @@ class MainActivity : Activity() {
                     if (family == null) family = FamilyLauncher(this, device.cacheKey, mediaExecutor)
                     val oldRevision = family?.manifest?.optInt("revision")
                     val fresh = library?.getOrNull()
-                    if (fresh != null) runCatching { family?.accept(fresh) }
+                    if (fresh != null) runCatching { family?.accept(fresh); device.launcherRevision = fresh.getInt("revision") }
                     val current = family?.items?.find { it.getString("id") == selectedTile && !it.getBoolean("hidden") }
                     val changedPin = family?.manifest?.optInt("pin_revision") != openedPinRevision
                     val changedLock = current?.optBoolean("requires_pin") == true && !openedLocked
@@ -288,7 +288,7 @@ class MainActivity : Activity() {
         displayedPage?.let(::dispose)
         displayedPage = null
         displayedDeploymentId.set(null)
-        pendingReport.set(null)
+        registry?.surface = "home"
         statusView?.let(screen::removeView)
         val home = family?.home { item ->
             val current = family?.items?.find { it.getString("id") == item.getString("id") && !it.getBoolean("hidden") }
@@ -296,7 +296,7 @@ class MainActivity : Activity() {
                 selectedTile = current.getString("id")
                 openedPinRevision = family?.manifest?.optInt("pin_revision") ?: 0
                 openedLocked = current.getBoolean("requires_pin")
-                openPage(DeviceRegistry.State.Assigned(DeviceRegistry.parseAppUrl(current.getString("url")), current.getString("deployment_id")))
+                openPage(DeviceRegistry.State.Assigned(DeviceRegistry.parseAppUrl(current.getString("url")), current.getString("deployment_id"), hosted = current.optBoolean("hosted")))
             }
         } ?: return
         statusView = home
@@ -406,8 +406,9 @@ class MainActivity : Activity() {
         assignments.getStringSet("${device.cacheKey}:app-origins", emptySet()).orEmpty().toSet()
             .forEach { android.webkit.WebStorage.getInstance().deleteOrigin(it) }
         assignments.edit().remove(device.cacheKey).remove("${device.cacheKey}:deployment")
-            .remove("${device.cacheKey}:app-origins").apply()
-        pendingReport.set(null)
+            .remove("${device.cacheKey}:app-origins").remove("${device.cacheKey}:hosted").apply()
+        outbox(device).clear()
+        device.surface = "idle"
         displayedDeploymentId.set(null)
         discardLoadingPage()
         val previous = displayedPage
@@ -499,6 +500,7 @@ class MainActivity : Activity() {
         destination: Uri = requireNotNull(assignment.url),
     ) {
         val device = registry
+        report(assignment, "loading")
         if (device != null && device.appReleaseId(destination) != null) {
             openManagedApp(device, assignment, destination, restoring, manual)
             return
@@ -536,7 +538,8 @@ class MainActivity : Activity() {
         view.webViewClient = object : WebViewClient() {
             override fun onPageCommitVisible(view: WebView, url: String) {
                 if (dashboardHeaders != null || loadingPage !== page || !matchesOrigin(Uri.parse(url))) return
-                showWhenDrawn()
+                report(page, "outer_loaded")
+                if (assignment.hosted) startHostedProbe(page) else showWhenDrawn()
             }
 
             override fun onPageFinished(view: WebView, url: String) {
@@ -625,6 +628,8 @@ class MainActivity : Activity() {
                 if (loadingPage !== page) return@runOnUiThread
                 val app = result.getOrNull()
                 if (app == null) { failPage(page, LoadFailure.APP_DOWNLOAD); return@runOnUiThread }
+                report(page, "downloaded")
+                report(page, "verified")
                 val originKey = "${device.cacheKey}:app-origins"
                 val origins = assignments.getStringSet(originKey, emptySet()).orEmpty().toMutableSet()
                 origins.add(ManagedAppView.origin(device.cacheKey, app.appId))
@@ -671,6 +676,7 @@ class MainActivity : Activity() {
             val image = if (file != null && !video) decodeArtwork(file) else null
             runOnUiThread {
                 if (loadingPage !== page) return@runOnUiThread
+                if (file != null) report(page, "downloaded")
                 page.mediaFile = file
                 val ready = { if (loadingPage === page) revealPage(page) }
                 when {
@@ -702,6 +708,7 @@ class MainActivity : Activity() {
         screen.removeCallbacks(hideArtworkControls)
         lastLoadAt = SystemClock.elapsedRealtime()
         displayedDeploymentId.set(page.assignment.deploymentId)
+        registry?.surface = "experience"
         previous?.let(::dispose)
         pruneMediaCache(page, previous)
         pruneAppCache(page, previous)
@@ -713,6 +720,7 @@ class MainActivity : Activity() {
             assignments.edit()
                 .putString(device.cacheKey, page.assignment.url.toString())
                 .putString("${device.cacheKey}:deployment", page.assignment.deploymentId)
+                .putBoolean("${device.cacheKey}:hosted", page.assignment.hosted)
                 .apply()
         }
         if (!page.refreshing) report(page, "active")
@@ -742,12 +750,74 @@ class MainActivity : Activity() {
         scheduleAutoRefresh()
     }
 
-    private fun report(page: Page, status: String, failureReason: String? = null) {
-        val id = page.assignment.deploymentId ?: return
-        val desired = lastDeviceState
-        if (launcherRequired || desired == null || desired == page.assignment) {
-            pendingReport.set(DeviceRegistry.Report(id, status, failureReason))
+    @Synchronized private fun outbox(device: DeviceRegistry): DeviceReportOutbox {
+        if (reportOutboxKey != device.cacheKey) {
+            val key = "${device.cacheKey}:reports"
+            val initial = runCatching {
+                val data = org.json.JSONArray(assignments.getString(key, "[]"))
+                (0 until minOf(data.length(), DeviceReportOutbox.LIMIT)).map { DeviceRegistry.readReport(data.getJSONObject(it)) }
+            }.getOrDefault(emptyList())
+            reportOutbox = DeviceReportOutbox(initial) { values ->
+                assignments.edit().putString(key, org.json.JSONArray(values.map(DeviceRegistry::reportJson)).toString()).apply()
+            }
+            reportOutboxKey = device.cacheKey
         }
+        return requireNotNull(reportOutbox)
+    }
+
+    private fun flushReports(device: DeviceRegistry) {
+        val queue = outbox(device)
+        val batch = queue.batch()
+        if (batch.isNotEmpty()) runCatching { device.report(batch) }.onSuccess { queue.acknowledge(batch) }
+    }
+
+    private fun report(assignment: DeviceRegistry.State.Assigned, status: String, reason: String? = null,
+                       observedAt: Long = System.currentTimeMillis() / 1000, apiOrigin: String? = null) {
+        val device = registry ?: return
+        val id = assignment.deploymentId ?: return
+        outbox(device).put(DeviceReport(id,status,reason,observedAt,apiOrigin))
+        if (!pollExecutor.isShutdown) pollExecutor.execute { flushReports(device) }
+    }
+
+    private fun report(page: Page, status: String, failureReason: String? = null) = report(page.assignment,status,failureReason)
+
+    private fun startHostedProbe(page: Page) {
+        if (page.probe != null) return
+        val view = page.view as? WebView ?: return
+        val probe = object : Runnable {
+            override fun run() {
+                if (loadingPage !== page && displayedPage !== page) return
+                if (view.url != page.assignment.url.toString()) return
+                view.evaluateJavascript("(()=>typeof window.wonderframedProbe==='function'?window.wonderframedProbe():null)()") { raw ->
+                    if (loadingPage !== page && displayedPage !== page) return@evaluateJavascript
+                    runCatching {
+                        check(raw.length <= 8192)
+                        val text = org.json.JSONTokener(raw).nextValue() as? String ?: return@runCatching
+                        val value = org.json.JSONObject(text)
+                        if (value.optInt("version") != 1) return@runCatching
+                        if (value.optBoolean("inner_rendered") && !page.innerRendered) {
+                            page.innerRendered = true
+                            report(page,"inner_rendered")
+                            if (loadingPage === page) revealPage(page)
+                        }
+                        val fetches = value.optJSONArray("api_fetches")
+                        if (fetches != null && fetches.length() <= 8) for (i in 0 until fetches.length()) {
+                            val item = fetches.getJSONObject(i)
+                            val origin = item.getString("origin")
+                            val at = item.getLong("at") / 1000
+                            if (origin.length <= 200 && at > 0 && at <= System.currentTimeMillis()/1000+300 &&
+                                at > (page.apiObservations[origin] ?: 0)) {
+                                page.apiObservations[origin] = at
+                                report(page.assignment,"api_fetched",observedAt=at,apiOrigin=origin)
+                            }
+                        }
+                    }
+                    if (loadingPage === page || displayedPage === page) view.postDelayed(this, if (page.innerRendered) 15_000 else 500)
+                }
+            }
+        }
+        page.probe = probe
+        view.post(probe)
     }
 
     private fun showPairing(device: DeviceRegistry, code: String) {
@@ -822,6 +892,7 @@ class MainActivity : Activity() {
 
     private fun dispose(page: Page) {
         page.timeout?.let { page.view.removeCallbacks(it) }
+        page.probe?.let { page.view.removeCallbacks(it) }
         page.download?.cancel(true)
         screen.removeView(page.view)
         (page.view as? ArtworkView)?.release()

@@ -384,7 +384,7 @@ class RegistryPairingTest(unittest.TestCase):
         self.assertEqual(self.assignment(tablet), (200, {"url": None}))
         status, release = upload(agent)
         self.assertEqual(status, 202)
-        self.assertEqual(release, {"id": identifier, "url": settings.origin + download_path,
+        self.assertEqual({k:v for k,v in release.items() if k not in ("readiness","device")}, {"id": identifier, "url": settings.origin + download_path,
                                    "status": "pending", "current": True})
         self.assertEqual(upload(agent), (202, release))
         self.assertEqual(upload(agent, payload + b"different")[0], 409)
@@ -440,7 +440,8 @@ class RegistryPairingTest(unittest.TestCase):
         with ThreadPoolExecutor(max_workers=2) as executor:
             replays = list(executor.map(lambda _: request("POST", endpoint, agent, first), range(2)))
         self.assertEqual(replays[0], replays[1])
-        self.assertEqual(replays[0], (202, {**first, "status": "pending", "current": True}))
+        self.assertEqual((replays[0][0], {k:v for k,v in replays[0][1].items() if k not in ("readiness","device")}), (202, {**first, "status": "pending", "current": True}))
+        self.assertEqual(replays[0][1]["readiness"]["phase"], "queued")
         self.assertEqual(request("POST", endpoint, agent, {**first, "url": second["url"]})[0], 409)
         self.assertEqual(self.assignment(tablet), (200, {"url": first["url"], "deployment_id": first["id"]}))
         self.assertEqual(self.assignment(other_tablet), (200, {"url": None}))
@@ -626,6 +627,7 @@ class RegistryPairingTest(unittest.TestCase):
                   "rollback_of": good["id"]}
         with ThreadPoolExecutor(max_workers=2) as executor:
             attempts = list(executor.map(lambda _: request("POST", rollback, agent, repair), range(2)))
+        result.update(readiness=attempts[0][1]["readiness"],device=attempts[0][1]["device"])
         self.assertEqual(attempts, [(202, result), (202, result)])
         self.assertEqual(self.assignment(tablet), (200, {"url": good["url"], "deployment_id": repair["id"]}))
         self.assertEqual(request("POST", history, agent, {"id": repair["id"], "url": good["url"]})[0], 409)

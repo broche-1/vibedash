@@ -42,4 +42,15 @@ def response(path, package):
 
 package = {'html': HTML, 'network_origins': ['https://api-v3.mbta.com'], 'hosting_origin': ENV['WONDERFRAMED_APPS_ORIGIN']}
 token = 'a'*43
-print(json.dumps({'wrapper': response('/a/'+token+'/', package), 'content': response('/a/'+token+'/content', package)}))
+from control_plane.test_assistant_oauth import AssistantOAuthTest
+from urllib.parse import urlencode
+case=AssistantOAuthTest('test_owner_consent_pkce_exchange_and_single_use')
+case.setUp()
+try:
+    status,headers,body=case.http('GET','/oauth/authorize?'+urlencode(case.params),cookie=case.cookie)
+    consent={'status':status,'headers':dict(line.split(': ',1) for line in headers.decode().split('\r\n')[1:] if ': ' in line),'body':body.decode()}
+    status,headers,body=case.approve()
+    approval={'status':status,'headers':dict(line.split(': ',1) for line in headers.decode().split('\r\n')[1:] if ': ' in line),'body':body.decode()}
+finally:
+    case.doCleanups()
+print(json.dumps({'wrapper': response('/a/'+token+'/', package), 'content': response('/a/'+token+'/content', package),'consent':consent,'approval':approval}))
