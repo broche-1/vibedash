@@ -2,7 +2,13 @@
 
 A Wonderframed MCP connection lets ChatGPT use tools for one tablet selected by its owner. Dots can use supported plugins installed and connected in the same ChatGPT account. You do not need to ask your Dot to create a credential or discover a callback URL.
 
-## Pilot connection
+## Customer availability
+
+Wonderframed is not yet published in the general ChatGPT plugin directory. The private pilot connection is not a customer install link. Once the public plugin is approved and published, choose ChatGPT Dots during Wonderframed setup and follow the install link. Install/connect it in the ChatGPT account that owns your Dot, sign into Wonderframed with the tablet owner's Google account, choose the tablet, and approve access. No custom-server configuration, client ID, callback, or raw token is part of that customer flow.
+
+Until publication, Wonderframed must not direct new households through the developer setup below as if it were finished onboarding.
+
+## Developer-only pilot connection
 
 After the MCP implementation is deployed, create a private test plugin in ChatGPT's Plugins screen using **Add custom MCP server**:
 

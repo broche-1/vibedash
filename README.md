@@ -102,7 +102,7 @@ Verify authorization changes with `python3 -m unittest control_plane.test_assist
 
 ### ChatGPT Dots connection
 
-The [ChatGPT connection guide](public/chatgpt-connection.md) documents the authenticated `/mcp` tool endpoint, private plugin setup, and supported OpenAI CIMD flow. The portable package is in `plugins/wonderframed`. Existing Muse REST connections remain separate. Verify the live private plugin connection before claiming Dots compatibility; no Android APK update or tablet re-pairing is needed.
+The [ChatGPT connection guide](public/chatgpt-connection.md) documents the authenticated `/mcp` tool endpoint, private plugin setup, and supported OpenAI CIMD flow. The portable public-package draft is in `plugins/wonderframed`. Public distribution requires publisher verification, review materials, OpenAI approval and publication; see [submission status and remaining requirements](docs/public-plugin-submission.md). Set the optional `WONDERFRAMED_CHATGPT_PLUGIN_URL` only after verifying the published listing works from another account. Until then, Dots onboarding states that it is not available to new accounts and does not send legacy setup prompts. Existing Muse REST connections remain separate. Verify the live private plugin connection before claiming Dots compatibility; no Android APK update or tablet re-pairing is needed.
 
 ### Publish a dashboard directly
 

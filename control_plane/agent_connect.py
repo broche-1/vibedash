@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 import hmac
 import secrets
+import os
+import re
 
 
 TTL = 600
@@ -13,6 +15,14 @@ PROVIDERS = {
     "grok": ("Grok Bot", "Open your Grok Bot conversation.", None),
     "other": ("Another assistant", "Open your usual conversation with your assistant.", None),
 }
+
+
+def public_chatgpt_plugin_url():
+    """Operator config must name the reviewed public listing, never a private test link."""
+    value = os.environ.get('WONDERFRAMED_CHATGPT_PLUGIN_URL', '')
+    if value and not re.fullmatch(r'https://chatgpt[.]com/plugins/(?:Plugin_|plugin_asdk_app_|plugin_connector_)[a-f0-9]{32}', value):
+        raise ValueError('Use the exact public ChatGPT plugin listing URL without query parameters.')
+    return value
 
 
 @dataclass(frozen=True)
