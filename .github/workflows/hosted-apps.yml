@@ -1,0 +1,23 @@
+name: Connected app checks
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+permissions:
+  contents: read
+jobs:
+  hosted-apps:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Backend regressions
+        run: python3 -m unittest control_plane.test_hosted control_plane.test_interactive control_plane.test_launcher control_plane.test_registry control_plane.test_mcp control_plane.test_assistant_oauth control_plane.test_household -q
+      - name: Browser isolation and live refresh
+        env:
+          CHROME_BIN: /usr/bin/google-chrome
+        run: |
+          npm install --prefix "$RUNNER_TEMP/hosted-browser" playwright@1.66.0
+          NODE_PATH="$RUNNER_TEMP/hosted-browser/node_modules" node tests/hosted-apps/browser.cjs
