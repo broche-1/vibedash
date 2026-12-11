@@ -591,6 +591,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_json(status, payload)
 
         def do_GET(self):
+            if self.path == "/.well-known/openai-apps-challenge":
+                # Public domain-ownership proof for the OpenAI plugin draft;
+                # this is not a credential and grants no tablet access.
+                self.send_body(200, "text/plain; charset=utf-8",
+                    b"e3iNjEWAZyFb0bi_5Q1v4gWIX3z6tWH29hipRnAVcR4")
+                return
             if self.dispatch_mcp("GET"):
                 return
             if self.dispatch_assistant_oauth("GET"):

@@ -4,7 +4,9 @@
 
 The registry MCP/OAuth implementation is deployed and a private ChatGPT plugin has completed owner approval for Tab A8. That proves the authorization path, not public distribution or a full Dot task. The private plugin is not the install link for other households.
 
-The OpenAI Platform Plugins dashboard in the Personal organization / Default project currently blocks upload with: “You need a verified developer identity before you can create or upload a plugin.” No public draft, review submission, approval, or publication has occurred.
+The individual publisher identity Brendan Roche is verified. Public plugin draft `plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6` (version 0.2.0) is uploaded in the Personal organization / Default project: https://platform.openai.com/plugins/manage/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6 . It is not submitted, approved, or published. Automated findings require privacy and terms URLs, review information, and MCP setup/domain verification.
+
+The registry serves the draft's public domain challenge at `/.well-known/openai-apps-challenge`; deploy this change before clicking Verify Domain. Platform proposes callback `https://chatgpt.com/connector/oauth/X0pcu6ciU7Zc` for this draft. This differs from the private pilot's callback, so verify the submission OAuth client metadata before adding an exact registered callback; do not broaden callback validation.
 
 `plugins/wonderframed` is the public-package draft. It contains the real MCP/authentication configuration, product icon, listing text, and exactly five positive / three negative review cases. The review cases are a plan; they have not been executed with a dedicated reviewer account. Do not attest that they have.
 
