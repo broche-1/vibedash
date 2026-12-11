@@ -996,6 +996,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 # Only the OAuth consent renderer supplies a validated registered callback.
                 callback = urlsplit(form_redirect)
                 form_action += " " + callback.scheme + "://" + callback.netloc
+                if form_redirect == assistant_oauth.OPENAI_SUBMISSION_CALLBACK:
+                    # Chrome checks every redirect after a form POST. The pinned
+                    # ChatGPT review callback returns to the Platform dashboard.
+                    form_action += " https://platform.openai.com"
             policy = "default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; "
             if preview:
                 policy = ("sandbox; default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
