@@ -164,6 +164,16 @@ Use the same decision for any changing data, whether it updates in seconds, ever
 
 On updated tablets, Wonderframed provides **Refresh** and optional foreground **Auto-refresh** for hosted dashboards. These controls reload the page. For interactive pages, implement an in-page refresh if a full reload would interrupt someone’s work. For a managed HTML snapshot, the tablet’s Refresh button checks for a newer published version. It does not start the agent’s data collection task.
 
+## Publish a connected hosted app
+
+For a single-file dashboard that refreshes public APIs, discover `hosted_apps` in `GET /v1/agent/capabilities`. When available, upload through `POST /v1/agent/apps` (or MCP `upload_app_candidate`) with `delivery: "hosted"` and `network_origins` chosen from `approved_public_api_origins`. Keep the existing preview → owner approval → assign flow and reuse the same app ID for updates. No separate hosting account or repository edit is required per dashboard.
+
+This mode supports credential-free GET/HEAD fetches to approved HTTPS origins. APIs must allow CORS from an opaque origin; custom headers, redirects, API keys, external assets, and arbitrary backend functions are unsupported. Responses are bounded to 1 MiB, with four requests in flight. Use bounded data, pause hidden polling, avoid overlapping refreshes, and visibly label last-updated, stale, and failed data. Test a real fetch before promising live data.
+
+Explain before assignment: connected apps use private links that anyone with the link can open, including a candidate. Do not embed secrets or private household information. There are no persistent local saves, cloud saves, or offline cold reopening in this first version; choose offline managed apps for those needs. Review the API origins and link access with the owner. Keep source and app links private. Never execute app code on the account portal origin or relax the offline runtime's network blocking.
+
+Open the authenticated owner preview to test the live API, then assign only after approval of the named tablet and replacement. Verify changing data and a complete task on the actual Android WebView; `active` still only proves the outer hosted page opened. If `hosted_apps.available` is false, report the missing hosting setup instead of presenting a frozen snapshot as a live app. See [connected hosting architecture and setup](https://github.com/broche-1/vibedash/blob/main/docs/hosted-apps.md).
+
 ## Publish a managed interactive app
 
 Use this route for small self-contained games, interactive boards, and tools. No external hosting account is required. It requires Wonderframed 0.2.1 or newer and WebView 120 or newer. Version 0.2.1 accepts bounded streamed downloads even when a production proxy omits Content-Length; older builds should be updated, not worked around by changing the game. Existing static publishing and media publishing remain unchanged.

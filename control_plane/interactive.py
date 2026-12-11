@@ -4,6 +4,11 @@ from html.parser import HTMLParser
 import json
 import re
 
+if __package__:
+    from . import hosted
+else:
+    import hosted
+
 MAX_HTML_BYTES = 1024 * 1024
 BODY_LIMIT = 2 * 1024 * 1024
 DEVICE_QUOTA = 16 * 1024 * 1024
@@ -107,6 +112,7 @@ def find(db, device_id, identifier):
     if not row:
         return None
     result = metadata(row)
+    result.update(hosted.details(db, device_id, identifier))
     verification = db.execute('SELECT report FROM app_verifications WHERE device_id=? AND release_id=?', (device_id, identifier)).fetchone()
     if verification:
         result['task_verification'] = json.loads(verification[0])
@@ -189,6 +195,8 @@ class HandlerMixin:
     def dispatch_apps(self, method):
         from urllib.parse import urlsplit, parse_qs
         route = urlsplit(self.path).path
+        if hosted.dispatch(self, method):
+            return True
         if route.startswith('/v1/agent/apps') or route == '/v1/agent/capabilities':
             self.app_agent(method, route)
             return True
@@ -220,8 +228,18 @@ class HandlerMixin:
             return True
         return False
 
+    def app_capabilities(self):
+        return {**capabilities(), 'hosted_apps': hosted.capabilities(self.hosted_config)}
+
+    def app_release_url(self, db, device_id, identifier):
+        return hosted.release_url(db, self.hosted_config, device_id, identifier) or self.app_origin + DEVICE_PATH + identifier
+
     def app_result(self, device_id, result):
         from urllib.parse import urlencode
+        if result.get('delivery') == 'hosted':
+            with self.app_connect() as db:
+                result = {**result, 'url': self.app_release_url(db, device_id, result['id']),
+                          'privacy': 'Anyone with the private app link can open it. Do not embed secrets.'}
         return {**result, 'preview_url': self.app_origin + '/portal/apps/preview?' + urlencode({'device': device_id, 'id': result['id']}),
                 'source_url': self.app_origin + '/v1/agent/apps/' + result['id'] + '/source'}
 
@@ -249,7 +267,7 @@ class HandlerMixin:
                     self.send_json(401, {'error': 'Agent access was revoked.'})
                     return
                 if route == '/v1/agent/capabilities' and method == 'GET':
-                    self.send_json(200, {**capabilities(), 'runtime': runtime(db, device_id)})
+                    self.send_json(200, {**self.app_capabilities(), 'runtime': runtime(db, device_id)})
                     return
                 if route == '/v1/agent/apps' and method == 'GET':
                     rows = db.execute('SELECT id,app_id,title,digest,size,archived FROM app_releases WHERE device_id=? ORDER BY rowid DESC', (device_id,)).fetchall()
@@ -261,7 +279,12 @@ class HandlerMixin:
                     app_id = data.get('app_id', identifier)
                     if not all(isinstance(i, str) and re.fullmatch('[a-f0-9]{32}', i) for i in (identifier, app_id)):
                         raise ValueError('Provide id and optional app_id as 32 lowercase hexadecimal characters.')
+                    delivery, origins = hosted.validate_request(db, self.hosted_config, device_id, identifier, app_id, data)
                     result = save(db, device_id, identifier, app_id, data.get('title'), data.get('html'))
+                    hosted.save(db, self.hosted_config, device_id, identifier, delivery, origins)
+                    result = find(db, device_id, identifier)
+                    if delivery == 'hosted':
+                        result['validation']['limitations'] = hosted.capabilities(self.hosted_config)['limitations']
                     status = 201
                 elif match:
                     identifier, action = match.groups()
@@ -319,7 +342,9 @@ class HandlerMixin:
                 or not 3 <= len(checks) <= len(allowed) or any(not isinstance(c, str) or c not in allowed for c in checks)
                 or not {'launch', 'touch', 'complete_task'}.issubset(checks)):
             raise ValueError('Report target_device checks including launch, touch, and complete_task. Never mark browser preview as tablet verification.')
-        url = self.app_origin + DEVICE_PATH + identifier
+        if hosted.details(db, device_id, identifier)['delivery'] == 'hosted' and {'saves', 'offline'}.intersection(checks):
+            raise ValueError('Connected apps do not support persistent saves or offline reopening.')
+        url = self.app_release_url(db, device_id, identifier)
         displayed = db.execute("""SELECT d.url FROM device_heartbeats h JOIN deployments d
             ON d.device_id=h.device_id AND d.id=h.displayed_id
             WHERE h.device_id=? AND h.last_seen>?""", (device_id, int(time.time())-60)).fetchone()
@@ -332,7 +357,7 @@ class HandlerMixin:
                    (device_id, identifier, json.dumps(report)))
 
     def app_delete(self, db, device_id, identifier):
-        url = self.app_origin + DEVICE_PATH + identifier
+        url = self.app_release_url(db, device_id, identifier)
         protected = {row[0] for row in db.execute('SELECT url FROM devices WHERE id=?', (device_id,))}
         protected.update(row[0] for row in db.execute("""SELECT d.url FROM device_heartbeats h JOIN deployments d
             ON d.device_id=h.device_id AND d.id=h.displayed_id WHERE h.device_id=?""", (device_id,)))
@@ -346,6 +371,7 @@ class HandlerMixin:
         db.execute('INSERT OR IGNORE INTO app_tombstones VALUES (?,?)', (device_id, identifier))
         db.execute('UPDATE deployments SET status="deleted" WHERE device_id=? AND url=?', (device_id, url))
         db.execute('DELETE FROM app_verifications WHERE device_id=? AND release_id=?', (device_id, identifier))
+        db.execute('DELETE FROM hosted_releases WHERE device_id=? AND release_id=?', (device_id, identifier))
         db.execute('DELETE FROM app_releases WHERE device_id=? AND id=?', (device_id, identifier))
 
     def app_device(self, identifier):
@@ -363,6 +389,9 @@ class HandlerMixin:
                 self.send_error(404)
                 return
             result = find(db, row[0], identifier)
+            if result.get('delivery') == 'hosted':
+                self.send_error(404)
+                return
             # This is JSON, never executable HTML on the credential-bearing registry origin.
             self.send_json(200, {**result, 'html': row[1]})
 
@@ -390,6 +419,10 @@ class HandlerMixin:
                 if not result:
                     self.send_error(404)
                     return
+                connected = result.get('delivery') == 'hosted'
+                if route == '/portal/apps/content' and connected:
+                    self.send_error(404)
+                    return
                 if route == '/portal/apps/content':
                     html = render_html(db.execute('SELECT html FROM app_releases WHERE device_id=? AND id=?', (device_id, identifier)).fetchone()[0])
                     self.send_response(200)
@@ -405,10 +438,15 @@ class HandlerMixin:
                     self.wfile.write(html.encode())
                     return
                 source = '/portal/apps/content?' + urlencode({'device': device_id, 'id': identifier})
+                if connected:
+                    source = self.app_release_url(db, device_id, identifier)
                 current = self.app_current(db, device_id)
+                notice = ('Connected app. Public API access: ' + ', '.join(result['network_origins']) + '. Anyone with its private link can open it. No secrets, offline reopening, or persistent saves.'
+                          if connected else 'Network access is disabled. Persistent storage is unavailable in this preview; verify saves and audio on the tablet.')
+                sandbox = '' if connected else ' sandbox="allow-scripts"'
                 body = (f'<h1>{escape(result["title"])}</h1><p>Preview for {escape(owner[0])}. Viewing this page does not change your screen.</p>'
-                        '<p>Network access is disabled. Persistent storage is unavailable in this preview; verify saves and audio on the tablet.</p>'
-                        f'<iframe class="app-preview" sandbox="allow-scripts" title="App preview" src="{escape(source)}"></iframe>'
+                        f'<p>{escape(notice)}</p>'
+                        f'<iframe class="app-preview"{sandbox} title="App preview" src="{escape(source)}"></iframe>'
                         '<p>Check the preview, then assign the approved release. A successful load does not verify the game or task.</p>')
                 if not result['archived']:
                     body += (f'<form method="post" action="/portal/app-assign">{field}'
@@ -432,10 +470,13 @@ class HandlerMixin:
                          '<label>HTML file<input type="file" accept=".html,text/html" data-app-file></label>'
                          '<label>HTML source<textarea name="html" data-app-source rows="5" required></textarea></label>'
                          '<p data-app-feedback role="status"></p><button>Upload for preview</button></form>')
+                if self.hosted_config.origin:
+                    body += '<p>Your assistant can also upload connected apps using approved public APIs. Connected previews explain their link access and storage limits.</p>'
                 for row in rows:
                     app = find(db, device_id, row[0])
+                    delivery_label = 'Connected app' if app.get('delivery') == 'hosted' else 'Offline app'
                     task_label = 'Task check reported by ' + app['task_verification']['reported_by'] if app.get('task_verification') else 'Task not verified'
-                    app_url = self.app_origin + DEVICE_PATH + app['id']
+                    app_url = self.app_release_url(db, device_id, app['id'])
                     assigned = db.execute("""SELECT d.status, f.reason FROM deployments d LEFT JOIN deployment_failures f
                         ON f.device_id=d.device_id AND f.deployment_id=d.id
                         WHERE d.device_id=? AND d.url=? ORDER BY d.rowid DESC LIMIT 1""", (device_id, app_url)).fetchone()
@@ -451,7 +492,7 @@ class HandlerMixin:
                         delivery = 'Assignment ' + assigned[0] if assigned else 'Not assigned'
                     query = urlencode({'device': device_id, 'id': app['id']})
                     body += (f'<article class="panel"><h2>{escape(app["title"])}</h2>'
-                             f'<p>{"Archived" if app["archived"] else "Validated package"} · {app["size"]} bytes · {escape(task_label)}</p><p>{escape(delivery)}</p>'
+                             f'<p>{delivery_label} · {"Archived" if app["archived"] else "Validated package"} · {app["size"]} bytes · {escape(task_label)}</p><p>{escape(delivery)}</p>'
                              f'<p>Version {app["id"][:8]} · {"Archived" if app["archived"] else "Available"}</p>'
                              f'<a href="/portal/apps/preview?{escape(query)}">Preview this version</a>'
                              f'<details><summary>Manage version</summary><form method="post" action="/portal/app-rename">{field}'

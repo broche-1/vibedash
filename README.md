@@ -134,6 +134,10 @@ Use `PUT` with the binary file, its `Content-Type`, and `Content-Length`. Suppor
 
 This route is available directly on the customer registry, which stores the media on its persistent disk. Use the updated Android app to play it. As with other releases, poll `GET /v1/agent/deployments/{id}` and confirm the same ID is reported on screen. The player confirms a video only after it renders a frame. If decoding or download fails during a new assignment, the previous screen stays visible. The signed-in portal previews the artwork the tablet last reported.
 
+### Publish a connected hosted app
+
+Wonderframed can host a live single-file dashboard using approved public APIs when the dedicated app host is configured. Discover `hosted_apps` at `GET /v1/agent/capabilities`; upload to `/v1/agent/apps` with `delivery: "hosted"` and `network_origins` from the approved list, then use the existing owner preview and reviewed assignment API. MCP `upload_app_candidate` supports the same fields. This mode uses private read-only links, opaque app isolation, credential-free bounded GET/HEAD requests, and no persistent saves or offline cold reopening. Explain link access and API origins before assignment. Offline managed delivery stays unchanged. See [architecture, limits, setup, and acceptance](docs/hosted-apps.md).
+
 ### Publish a managed interactive app
 
 Wonderframed can host a self-contained interactive app without a separate hosting account. This route requires Wonderframed 0.2.1 or newer reporting `managed_apps_v1`, and WebView 120+. Version 0.2.1 fixes downloads behind proxies that stream without Content-Length. It does not change the static HTML publisher or allow scripts on the portal origin.
