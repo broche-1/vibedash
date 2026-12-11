@@ -6,7 +6,7 @@ Wonderframed can publish a single-file live dashboard without asking the househo
 
 - Inline HTML, classic JavaScript, CSS, and embedded assets, within the existing 1 MiB HTML and release/storage quotas.
 - A dedicated HTTPS app-host service, separate from the credential-bearing registry and portal.
-- Each app executes in a sandboxed iframe with a unique opaque origin. It cannot read parent pages, portal cookies, another app, localStorage, or IndexedDB. The trusted outer wrapper contains no executable scripts.
+- Each app executes in a sandboxed iframe with a unique opaque origin. It cannot read parent pages, portal cookies, another app, localStorage, or IndexedDB. The trusted outer wrapper runs only a fixed hash-authorized observation script; generated app code remains isolated in the child.
 - Public HTTPS `fetch` requests only, using explicitly declared API origins approved by the operator. GET/HEAD only; credentials are omitted; redirects, custom headers, request bodies, WebSockets, XHR, beacons, frames, workers, forms, and external assets are blocked. Responses are buffered up to 1 MiB with at most four requests in flight. Use API pagination and select only needed fields.
 - APIs must allow browser CORS requests from an opaque (`Origin: null`) origin. Hosting does not bypass CORS, provider quotas, licenses, or paid API requirements.
 - No server-side API keys, arbitrary backend functions, cloud saves, persistent local saves, or offline cold reopening in this version. Use the offline mode for saved games and tools. Keep fetched data bounded, pause polling while hidden, avoid overlapping polls, and show last-updated, stale, and outage states. A ticking countdown alone is not evidence of fresh data.
@@ -45,3 +45,5 @@ The SQLite addition is a separate `hosted_releases` table; offline release recor
 ## Validation
 
 See [browser checks](../tests/hosted-apps/README.md). Backend tests include capability discovery, private-link access, invalid origins, idempotency, immutable permissions, disabled hosting, owner previews, review-before-assignment, per-device isolation, launcher/PIN continuity, rollback, deletion, and unpairing. Browser tests use actual gateway responses and verify live refresh, stale-data retention, opaque storage/cookies, parent isolation, credential omission, and blocked host/POST/header/redirect/beacon/prototype-tampering attempts. A separate opt-in live MBTA check verifies real CORS from the opaque origin. Physical tablet task checks remain required before claiming that a particular dashboard works on that tablet.
+
+Runtime 0.3.5 adds isolated inner-render and successful public API response observations. These are transport/render evidence, not task attestation; see [deployment observations](agent-observability.md).

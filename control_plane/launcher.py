@@ -44,7 +44,13 @@ def manifest(db, device_id, private=False):
     result = {'enabled': bool(enabled), 'revision': revision, 'pin_revision': pin_revision,
               'pin_configured': bool(digest), 'startup': 'home',
               'items': [dict(zip(('id','deployment_id','title','kind','position','hidden','requires_pin','url'), row)) for row in rows]}
+    if __package__:
+        from . import hosted, progress
+    else:
+        import hosted, progress
     for item in result['items']:
+        item['hosted'] = bool(hosted.identify(db,device_id,item['url']))
+        item['readiness'] = progress.describe(db,device_id,item['deployment_id'])
         item['hidden'], item['requires_pin'] = bool(item['hidden']), bool(item['requires_pin'])
     if private:
         result['pin_verifier'] = {'salt': salt, 'digest': digest, 'iterations': PIN_ITERATIONS} if digest else None
@@ -65,7 +71,7 @@ def logical_key(db, device_id, url):
     if match:
         row = db.execute('SELECT app_id,title FROM app_releases WHERE device_id=? AND id=?', (device_id, match[1])).fetchone()
         if row:
-            return 'app:' + row[0], row[1], 'game'
+            return 'app:' + row[0], row[1], 'dashboard'
     return 'url:' + url, 'My screen', 'dashboard'
 
 
@@ -83,7 +89,8 @@ def add(db, device_id, deployment_id, title=None, kind=None):
         count = db.execute('SELECT COUNT(*) FROM launcher_items WHERE device_id=?', (device_id,)).fetchone()[0]
         if count >= MAX_ITEMS:
             raise ValueError('The collection is limited to 32 experiences. Remove an unused tile first.')
-        title, kind = title or default_title, kind or default_kind
+        requested_kind = db.execute("SELECT kind FROM deployment_kinds WHERE device_id=? AND deployment_id=?",(device_id,deployment_id)).fetchone()
+        title, kind = title or default_title, kind or (requested_kind[0] if requested_kind else default_kind)
         if not isinstance(title,str) or not 1 <= len(title.strip()) <= 60 or not title.isprintable() or kind not in KINDS:
             raise ValueError('Choose a title of 1–60 characters and a supported category.')
         position = db.execute('SELECT COALESCE(MAX(position),0)+1 FROM launcher_items WHERE device_id=?', (device_id,)).fetchone()[0]

@@ -6,9 +6,9 @@ from urllib.parse import urlencode, urlsplit
 import secrets
 
 if __package__:
-    from . import agent_connect, launcher, hosted
+    from . import agent_connect, launcher, hosted, assistant_oauth
 else:
-    import agent_connect, launcher, hosted
+    import agent_connect, launcher, hosted, assistant_oauth
 
 
 def age(health):
@@ -50,7 +50,7 @@ def device_card(handler, db, account, info):
     items = library['items'] if library['enabled'] else ([{'title':current_title,'kind':current_kind,'requires_pin':False,'hidden':False,'deployment_id':current['id'],'url':current['url']}] if current else [])
     online = health['status'] == 'online'
     seen = health['last_seen'] is not None
-    home = library['enabled'] and not reported and seen
+    home = library['enabled'] and not reported and seen and health.get('surface',{}).get('mode') == 'home'
     if reported:
         state = ('Showing ' if online else 'Last showing ') + title
         detail = 'Your tablet has this experience open.' if online else 'The tablet is offline. This is its last reported screen.'
@@ -112,6 +112,9 @@ def device_card(handler, db, account, info):
         else:
             body += '<section class="connect-first"><h2>Start with your assistant</h2><p>Choose who will help create and look after this tablet’s experiences.</p>'
             body += assistant_picker(fields,pending_link,False) + '</section>'
+    notice = assistant_oauth.connection_notice(db, account.subject, device_id)
+    if notice:
+        body += '<aside class="update-notice" role="status"><p>' + esc(notice) + '</p></aside>'
     body += '<section class="collection" aria-label="Your experiences"><div class="section-heading"><h2>Your experiences</h2>'
     if account.subject is not None:
         body += f'<a href="/portal/launcher?{query}">Manage on the web</a>' if library['enabled'] else f'<a href="/portal/apps?{query}">View app library</a>'

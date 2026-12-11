@@ -90,7 +90,7 @@ class LauncherTests(unittest.TestCase):
     def test_portal_home_is_not_first_time_setup(self):
         self.configure(); self.change('enable')
         cookie,_=self.owner()
-        self.http('GET','/v1/device/assignment',f'Bearer {self.tablet}',displayed='none')
+        self.http('GET','/v1/device/assignment',f'Bearer {self.tablet}',displayed='none',extra='X-Wonderframed-Surface: home\r\n')
         status,_,body=self.http('GET','/portal',cookie=cookie)
         self.assertEqual(status,200)
         self.assertIn(b'On Home',body)

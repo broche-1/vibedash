@@ -23,8 +23,8 @@ android {
         applicationId = "com.vibedash.runtime"
         minSdk = 30
         targetSdk = 36
-        versionCode = 8
-        versionName = "0.3.4"
+        versionCode = 9
+        versionName = "0.3.5"
         buildConfigField("String", "REGISTRY_ORIGIN", "\"$registryOrigin\"")
     }
 

@@ -166,6 +166,8 @@ def record_runtime(db, device_id, value):
             return
         clean = {k: data[k] for k in ('android_sdk', 'webview_version', 'managed_apps_v1')}
         clean['launcher_v1'] = data.get('launcher_v1') is True
+        clean['deployment_observations_v1'] = data.get('deployment_observations_v1') is True
+        clean['hosted_probe_v1'] = data.get('hosted_probe_v1') is True
         version = data.get('vibedash_version', 'unknown')
         if isinstance(version, str) and len(version) <= 40 and version.isprintable():
             clean['vibedash_version'] = version
@@ -229,7 +231,7 @@ class HandlerMixin:
         return False
 
     def app_capabilities(self):
-        return {**capabilities(), 'hosted_apps': hosted.capabilities(self.hosted_config)}
+        return {**capabilities(), 'deployment_observations': {'version':1, 'home':'health.surface', 'stages':'deployment.readiness', 'requires_runtime':'0.3.5', 'evidence':'Transport/render observations do not attest task correctness.'}, 'hosted_apps': hosted.capabilities(self.hosted_config)}
 
     def app_release_url(self, db, device_id, identifier):
         return hosted.release_url(db, self.hosted_config, device_id, identifier) or self.app_origin + DEVICE_PATH + identifier

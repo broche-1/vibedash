@@ -1,5 +1,7 @@
 """Connected single-file apps: capability URLs, opaque rendering, public GET APIs only."""
 from dataclasses import dataclass
+import base64
+from hashlib import sha256
 from http.server import BaseHTTPRequestHandler
 import ipaddress
 import json
@@ -157,6 +159,45 @@ const allowed=Set.prototype.has.bind(new Set(ALLOWED));
 const getter=function(name){return Function.prototype.call.bind(Object.getOwnPropertyDescriptor(URLClass.prototype,name).get);};
 const getOrigin=getter('origin'), getHref=getter('href'), getUser=getter('username'), getPassword=getter('password'), getHash=getter('hash');
 const reject=Promise.reject.bind(Promise), ResponseClass=Response, BlobClass=Blob;
+const parentOrigin=getOrigin(new URLClass(location.href)), now=Date.now.bind(Date);
+const publicOrigins=ALLOWED, define=Object.defineProperty.bind(Object);
+const bodyOf=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Response.prototype,'body').get);
+const readerOf=Function.prototype.call.bind(ReadableStream.prototype.getReader);
+const readNext=Function.prototype.call.bind(ReadableStreamDefaultReader.prototype.read);
+const cancelReader=Function.prototype.call.bind(ReadableStreamDefaultReader.prototype.cancel);
+const bodyElement=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Document.prototype,'body').get);
+const rectOf=Function.prototype.call.bind(Element.prototype.getBoundingClientRect);
+const textOf=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(HTMLElement.prototype,'innerText').get);
+const trimText=Function.prototype.call.bind(String.prototype.trim);
+const queryNodes=Function.prototype.call.bind(Element.prototype.querySelectorAll);
+const eventGetter=function(name){return Function.prototype.call.bind(Object.getOwnPropertyDescriptor(MessageEvent.prototype,name).get);};
+const eventSource=eventGetter('source'),eventOrigin=eventGetter('origin'),eventPorts=eventGetter('ports');
+const stopEvent=Function.prototype.call.bind(Event.prototype.stopImmediatePropagation);
+const postPort=Function.prototype.call.bind(MessagePort.prototype.postMessage);
+const responseOK=Function.prototype.call.bind(Object.getOwnPropertyDescriptor(Response.prototype,'ok').get);
+const schedule=window.setTimeout.bind(window), draw=window.requestAnimationFrame.bind(window);
+let probePort=null, innerRendered=false, pendingProbe=false;
+const apiObservations=create(null);
+function emitProbe(){if(pendingProbe)return;pendingProbe=true;schedule(function(){
+ pendingProbe=false;if(!probePort)return;
+ const entries=[];
+ for(let i=0;i<publicOrigins.length;i++){const origin=publicOrigins[i],at=apiObservations[origin];if(at!==undefined)define(entries,entries.length,{value:{origin:origin,at:at},enumerable:true,configurable:true,writable:true});}
+ postPort(probePort,{version:1,inner_rendered:innerRendered,api_fetches:entries});
+},250);}
+function markFetch(origin){apiObservations[origin]=now();emitProbe();}
+window.addEventListener('message',function(event){
+ if(!event.isTrusted||eventSource(event)!==parent||eventOrigin(event)!==parentOrigin||eventPorts(event).length!==1)return;
+ stopEvent(event);
+ if(!probePort){probePort=eventPorts(event)[0];emitProbe();}
+},true);
+function hasVisibleGraphic(body){const nodes=queryNodes(body,'img,canvas,svg');for(let i=0;i<nodes.length;i++){const r=rectOf(nodes[i]);if(r.width>0&&r.height>0)return true;}return false;}
+function checkRendered(){
+ const body=bodyElement(document);
+ if(body){const rect=rectOf(body);if(rect.width>0&&rect.height>0&&(trimText(textOf(body)).length>0||hasVisibleGraphic(body))){innerRendered=true;emitProbe();return;}}
+ schedule(checkRendered,500);
+}
+document.addEventListener('DOMContentLoaded',function(){draw(function(){draw(checkRendered);});},{once:true});
+
 let active=0;
 async function publicFetch(input,init){
   let counted=false;
@@ -172,12 +213,13 @@ async function publicFetch(input,init){
     if(active>=4) throw new Error('Too many concurrent API requests.');
     active++; counted=true;
     const response=await nativeFetch(getHref(url),options);
-    const reader=response.body&&response.body.getReader();
-    if(!reader) return response;
+    const stream=bodyOf(response), reader=stream&&readerOf(stream);
+    if(!reader){if(responseOK(response))markFetch(getOrigin(url));return response;}
     let total=0; const chunks=[];
     try {
-      while(true){const part=await reader.read();if(part.done)break;total+=part.value.byteLength;if(total>1048576)throw new Error('API response exceeds 1 MiB.');chunks.push(part.value);}
-    } finally { await reader.cancel().catch(function(){}); }
+      while(true){const part=await readNext(reader);if(part.done)break;total+=part.value.byteLength;if(total>1048576)throw new Error('API response exceeds 1 MiB.');chunks.push(part.value);}
+    } finally { await cancelReader(reader).catch(function(){}); }
+    if(responseOK(response))markFetch(getOrigin(url));
     return new ResponseClass(new BlobClass(chunks),{status:response.status,statusText:response.statusText,headers:response.headers});
   } catch(error) { return reject(error); }
   finally { if(counted) active--; }
@@ -186,6 +228,10 @@ Object.defineProperty(window,'fetch',{value:publicFetch,writable:false,configura
 ['XMLHttpRequest','WebSocket','EventSource','RTCPeerConnection','webkitRTCPeerConnection','mozRTCPeerConnection','RTCIceGatherer','RTCIceTransport','RTCDtlsTransport','WebTransport','ShadowRealm','Worker','SharedWorker'].forEach(function(name){Object.defineProperty(window,name,{value:undefined,writable:false,configurable:false});});
 [navigator,Navigator.prototype].forEach(function(target){Object.defineProperty(target,'sendBeacon',{value:function(){return false;},writable:false,configurable:false});});
 })();'''.replace('ALLOWED', json.dumps(allowed))
+
+
+def wrapper_script(allowed):
+    return "(function(){'use strict';\nconst frame=document.querySelector('iframe');\nlet oldPort=null;\nlet state={version:1,inner_rendered:false,api_fetches:[]};\nObject.defineProperty(window,'wonderframedProbe',{value:function(){return JSON.stringify(state);},writable:false,configurable:false});\nframe.addEventListener('load',function(){\n  if(oldPort)oldPort.close();\n  state={version:1,inner_rendered:false,api_fetches:[]};\n  const channel=new MessageChannel();\n  channel.port1.onmessage=function(event){\n    const value=event.data;\n    if(!value||value.version!==1||typeof value.inner_rendered!=='boolean'||!Array.isArray(value.api_fetches)||value.api_fetches.length>8)return;\n    const clean=value.api_fetches.filter(function(item){return item&&ALLOWED.includes(item.origin)&&Number.isSafeInteger(item.at)&&item.at>0&&item.at<=Date.now()+300000;}).map(function(item){return {origin:item.origin,at:item.at};});\n    state={version:1,inner_rendered:value.inner_rendered,api_fetches:clean};\n  };\n  oldPort=channel.port1;\n  channel.port1.start();\n  frame.contentWindow.postMessage({type:'wonderframed-probe-v1'},'*',[channel.port2]);\n});\n})();\n".replace("ALLOWED", json.dumps(allowed))
 
 
 def content_policy(allowed, registry_origin, hosting_origin):
@@ -209,6 +255,8 @@ class Gateway(BaseHTTPRequestHandler):
                            'X-Content-Type-Options': 'nosniff', 'X-DNS-Prefetch-Control': 'off',
                            'Permissions-Policy': 'camera=(), microphone=(), geolocation=(), payment=(), usb=()'}.items():
             self.send_header(key, value)
+        if code in (429,502,503,504):
+            self.send_header("Retry-After", "2")
         self.end_headers()
         self.wfile.write(body)
 
@@ -249,11 +297,13 @@ class Gateway(BaseHTTPRequestHandler):
                 raise ValueError('Invalid HTML size.')
             if not content:
                 # Preflight content first so HTTP failure preserves the tablet last-good page.
-                # The wrapper cannot execute code. Its child gets a unique opaque origin.
+                # Only the fixed hash-authorized observer runs here; the app stays opaque.
+                observer = wrapper_script(allowed)
+                script_hash = base64.b64encode(sha256(observer.encode()).digest()).decode()
                 body = ('<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1">'
                         '<title>Wonderframed app</title><style>html,body,iframe{width:100%;height:100%;margin:0;border:0;display:block;overflow:hidden}</style></head>'
-                        '<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Connected app" src="content"></iframe></body></html>').encode()
-                policy = "default-src 'none'; style-src 'unsafe-inline'; frame-src " + hosting_origin + "; base-uri 'none'; form-action 'none'; frame-ancestors " + registry_origin
+                        '<body><iframe sandbox="allow-scripts" referrerpolicy="no-referrer" title="Connected app" src="content"></iframe><script>' + observer + '</script></body></html>').encode()
+                policy = "default-src 'none'; script-src 'sha256-" + script_hash + "'; style-src 'unsafe-inline'; frame-src " + hosting_origin + "; base-uri 'none'; form-action 'none'; frame-ancestors " + registry_origin
                 self.reply(200, body, policy)
                 return
             body = ('<!doctype html><script>' + bootstrap(allowed) + '</script>\n' + html).encode()

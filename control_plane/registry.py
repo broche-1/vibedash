@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth, mcp_server, hosted
+    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth, mcp_server, hosted, progress
 else:
     import agent_connect
     import media
@@ -37,6 +37,7 @@ else:
     import assistant_oauth
     import mcp_server
     import hosted
+    import progress
 
 token_hash = portal_auth.token_hash
 
@@ -155,6 +156,7 @@ def connect(path):
         media.initialize(db)
         interactive.initialize(db)
         hosted.initialize(db)
+        progress.initialize(db)
         launcher.initialize(db)
         household.initialize(db)
         assistant_oauth.initialize(db)
@@ -195,10 +197,15 @@ def claim_device(db, code, device_id):
     db.execute("DELETE FROM pairings WHERE token_hash = ?", (pairing[0],))
 
 
-def assign_device(db, device_id, url, deployment_id=None, rollback_of=None):
+def assign_device(db, device_id, url, deployment_id=None, rollback_of=None, kind=None):
     deployment_id = deployment_id or secrets.token_hex(16)
+    if kind is not None and kind not in launcher.KINDS:
+        raise ValueError("Choose game, dashboard, art, or other for kind.")
     existing = deployment(db, device_id, deployment_id)
     if existing:
+        old_kind = db.execute("SELECT kind FROM deployment_kinds WHERE device_id=? AND deployment_id=?",(device_id,deployment_id)).fetchone()
+        if kind is not None and (not old_kind or old_kind[0] != kind):
+            raise FileExistsError("This deployment ID already has a different kind.")
         if existing["url"] != url or existing.get("rollback_of") != rollback_of:
             raise ValueError("This deployment ID is already used for a different request.")
         return existing
@@ -214,11 +221,14 @@ def assign_device(db, device_id, url, deployment_id=None, rollback_of=None):
                (device_id,))
     db.execute("INSERT INTO deployments (device_id, id, url) VALUES (?, ?, ?)",
                (device_id, deployment_id, url))
+    progress.record(db, device_id, deployment_id, "queued")
+    if kind is not None:
+        db.execute("INSERT INTO deployment_kinds VALUES (?,?,?)", (device_id,deployment_id,kind))
     if rollback_of:
         db.execute("INSERT INTO rollback_sources VALUES (?, ?, ?)",
                    (device_id, deployment_id, rollback_of))
     if launcher.settings(db, device_id)[0]:
-        launcher.add(db, device_id, deployment_id)
+        launcher.add(db, device_id, deployment_id, kind=kind)
     return deployment(db, device_id, deployment_id)
 
 
@@ -250,6 +260,8 @@ def deployment_records(db, device_id, deployment_id=None, limit=1):
     """, (device_id, device_id, deployment_id, deployment_id, limit)).fetchall()
     return [
         {"id": identifier, "url": url, "status": status, "current": bool(current),
+         "readiness": progress.describe(db, device_id, identifier),
+         "device": progress.observation(db, device_id),
          **({"rollback_of": target} if target else {}),
          **({"failure_reason": reason} if reason else {})}
         for identifier, url, status, current, target, reason in rows
@@ -292,9 +304,13 @@ def valid_deployment_id(value):
 
 def record_heartbeat(db, device_id, displayed, now):
     if displayed == "none" or not db.execute(
-        "SELECT 1 FROM deployments WHERE device_id = ? AND id = ?", (device_id, displayed),
+        "SELECT 1 FROM deployments WHERE device_id = ? AND id = ? AND status != 'deleted'", (device_id, displayed),
     ).fetchone():
         displayed = None
+    if displayed is not None:
+        # A visible-page heartbeat repairs lost acknowledgements from older runtimes too.
+        db.execute("UPDATE deployments SET status='active' WHERE device_id=? AND id=? AND status IN ('pending','superseded')",(device_id,displayed))
+        progress.record(db,device_id,displayed,'displayed')
     db.execute("""
         INSERT INTO device_heartbeats (device_id, last_seen, displayed_id) VALUES (?, ?, ?)
         ON CONFLICT(device_id) DO UPDATE
@@ -311,6 +327,7 @@ def device_health(db, device_id, now):
     return {
         "status": "online" if now - last_seen < DEVICE_ONLINE_SECONDS else "offline",
         "last_seen": datetime.fromtimestamp(last_seen, timezone.utc).isoformat(),
+        "surface": progress.observation(db, device_id, now)["surface"],
         "displayed": deployment(db, device_id, displayed_id) if displayed_id else None,
     }
 
@@ -333,6 +350,8 @@ def revoke_agent_credentials(db, device_id):
 def unpair_device(db, device_id):
     db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
     revoke_agent_credentials(db, device_id)
+    for table in ("deployment_observations", "deployment_api_observations", "device_surfaces", "deployment_kinds", "assistant_oauth_attempts"):
+        db.execute(f"DELETE FROM {table} WHERE device_id=?", (device_id,))
     db.execute("DELETE FROM launcher_items WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM launcher_settings WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM app_tombstones WHERE device_id = ?", (device_id,))
@@ -385,6 +404,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
 
         def app_assign(self, db, device_id, release_id, data):
             identifier = data.get("id")
+            kind = data.get("kind")
+            if kind is not None and kind not in launcher.KINDS:
+                raise ValueError("Choose game, dashboard, art, or other for kind.")
             if not valid_deployment_id(identifier) or identifier == release_id:
                 raise ValueError("Use a new deployment id, separate from the release id.")
             app = interactive.find(db, device_id, release_id)
@@ -397,7 +419,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if old:
                 if old["url"] != url or old.get("rollback_of"):
                     raise FileExistsError("Deployment id already used for another request.")
-                return {**old, "app": app}
+                return {**assign_device(db, device_id, url, identifier, kind=kind), "app": app}
             current = deployment(db, device_id)
             if "current_id" not in data or data["current_id"] != (current["id"] if current else None):
                 raise ValueError("The screen changed. Review its current deployment before assigning this app.")
@@ -410,7 +432,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             version = target.get("webview_version", "").split(".")[0]
             if not version.isdigit() or int(version) < interactive.MIN_WEBVIEW_MAJOR:
                 raise ValueError("Update Android System WebView to version 120 or newer.")
-            return {**assign_device(db, device_id, url, identifier), "app": app}
+            return {**assign_device(db, device_id, url, identifier, kind=kind), "app": app}
 
         def bearer_token(self):
             scheme, _, token = self.headers.get("Authorization", "").partition(" ")
@@ -725,6 +747,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         interactive.record_runtime(db, row[0], self.headers.get("X-VibeDash-Runtime"))
                         if heartbeat:
                             record_heartbeat(db, row[0], displayed, int(time.time()))
+                            progress.surface(db, row[0], self.headers.get("X-Wonderframed-Surface"), displayed, self.headers.get("X-Wonderframed-Launcher-Revision"))
                     else:
                         revoked = db.execute("SELECT 1 FROM revoked_devices WHERE token_hash = ?",
                                              (token_hash(token),)).fetchone()
@@ -735,7 +758,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
 
             with closing(connect(path)) as library_db:
                 enabled, revision, *_ = launcher.settings(library_db,row[0])
-            self.send_json(200, {"url": row[1], **({"deployment_id": desired["id"]} if desired else {}),
+            with closing(connect(path)) as db:
+                connected = bool(row[1] and hosted.identify(db, row[0], row[1]))
+            self.send_json(200, {"url": row[1], **({"hosted": True} if connected else {}), **({"deployment_id": desired["id"]} if desired else {}),
                                 **({"launcher": {"enabled": True, "revision": revision}} if enabled else {})})
 
         def dashboard_page(self, identifier):
@@ -898,43 +923,59 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.send_error(401)
                 return
             try:
-                data = self.json_object()
-                identifier = data.get("id")
-                reported = data.get("status")
-                reason = data.get("failure_reason")
-                if not valid_deployment_id(identifier) or reported not in ("active", "failed"):
-                    raise ValueError
-                if reason is not None and (
-                    reported != "failed" or not isinstance(reason, str) or reason not in DEPLOYMENT_FAILURES
-                ):
-                    raise ValueError
-            except ValueError:
-                self.send_json(400, {"error": "Provide a deployment ID and active or failed status."})
-                return
-            with closing(connect(path)) as db, db:
-                db.execute("BEGIN IMMEDIATE")
-                row = db.execute("SELECT id FROM devices WHERE token_hash = ?", (token_hash(token),)).fetchone()
-                if row is None:
-                    status, payload = 401, {"error": "Invalid device credential."}
-                else:
-                    desired = deployment(db, row[0])
-                    in_library = launcher.settings(db,row[0])[0] and db.execute(
-                        "SELECT 1 FROM launcher_items WHERE device_id=? AND deployment_id=?",(row[0],identifier)).fetchone()
-                    if (desired is None or desired["id"] != identifier) and not in_library:
-                        status, payload = 409, {"error": "This deployment is no longer current."}
-                    else:
-                        db.execute("UPDATE deployments SET status = ? WHERE device_id = ? AND id = ?",
-                                   (reported, row[0], identifier))
-                        if reason:
-                            db.execute("""
-                                INSERT INTO deployment_failures VALUES (?, ?, ?)
-                                ON CONFLICT(device_id, deployment_id) DO UPDATE SET reason = excluded.reason
-                            """, (row[0], identifier, reason))
-                        else:
-                            db.execute("DELETE FROM deployment_failures WHERE device_id = ? AND deployment_id = ?",
-                                       (row[0], identifier))
-                        status, payload = 200, {"id": identifier, "status": reported}
-            self.send_json(status, payload)
+                data = self.json_object(65536)
+                batch = data.get("reports")
+                reports = batch if batch is not None else [data]
+                if not isinstance(reports,list) or not 1 <= len(reports) <= 32:
+                    raise ValueError("Send 1–32 device observations.")
+                for report in reports:
+                    progress.validate_report(report)
+                    reason = report.get("failure_reason")
+                    if reason is not None and (report["status"] != "failed" or reason not in DEPLOYMENT_FAILURES):
+                        raise ValueError("Unsupported failure reason.")
+                with closing(connect(path)) as db, db:
+                    db.execute("BEGIN IMMEDIATE")
+                    row = db.execute("SELECT id FROM devices WHERE token_hash=?",(token_hash(token),)).fetchone()
+                    if not row:
+                        self.send_json(401,{"error":"Invalid device credential."})
+                        return
+                    device_id=row[0]
+                    accepted=0
+                    for report in reports:
+                        identifier, phase = report["id"], report["status"]
+                        desired = deployment(db,device_id)
+                        in_library = launcher.settings(db,device_id)[0] and db.execute("SELECT 1 FROM launcher_items WHERE device_id=? AND deployment_id=?",(device_id,identifier)).fetchone()
+                        if (not desired or desired["id"] != identifier) and not in_library:
+                            if batch is None:
+                                self.send_json(409,{"error":"This deployment is no longer current."})
+                                return
+                            continue
+                        if phase in ("api_fetched", "inner_rendered"):
+                            candidate=deployment(db,device_id,identifier)
+                            connected=hosted.identify(db,device_id,candidate["url"])
+                            if not connected or (phase == "api_fetched" and report.get("api_origin") not in hosted.details(db,device_id,connected[0])["network_origins"]):
+                                raise ValueError("Probe evidence must belong to this hosted app and an approved API origin.")
+                        observed=report.get("observed_at",int(time.time()))
+                        if phase != "api_fetched" and report.get("event_time_ms") is not None:
+                            observed=report["event_time_ms"]/1000
+                        latest=db.execute("SELECT MAX(observed_at) FROM deployment_observations WHERE device_id=? AND deployment_id=? AND phase IN ('active','failed')",(device_id,identifier)).fetchone()[0]
+                        progress.record(db,device_id,identifier,phase,observed,report.get("api_origin"))
+                        if phase in ("active","failed") and (latest is None or observed>=latest):
+                            db.execute("UPDATE deployments SET status=? WHERE device_id=? AND id=?",(phase,device_id,identifier))
+                            if report.get("failure_reason"):
+                                db.execute("INSERT INTO deployment_failures VALUES (?,?,?) ON CONFLICT(device_id,deployment_id) DO UPDATE SET reason=excluded.reason",(device_id,identifier,report["failure_reason"]))
+                            else:
+                                db.execute("DELETE FROM deployment_failures WHERE device_id=? AND deployment_id=?",(device_id,identifier))
+                        accepted+=1
+                self.send_json(200,{"accepted":accepted,"discarded":len(reports)-accepted} if batch is not None else {"id":data["id"],"status":data["status"]})
+            except (ValueError, TypeError):
+                self.send_json(400,{"error":"Invalid device observation or probe evidence."})
+
+        def send_error(self, code, message=None, explain=None):
+            if code in (429,503):
+                self.send_json(code,{"error":message or self.responses[code][0]})
+            else:
+                super().send_error(code,message,explain)
 
         def send_json(self, status, payload):
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
@@ -944,6 +985,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
+            if status in (429, 503):
+                self.send_header("Retry-After", "2")
             self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Referrer-Policy", referrer_policy)
             for cookie in cookies:

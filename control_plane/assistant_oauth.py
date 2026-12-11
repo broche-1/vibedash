@@ -80,6 +80,7 @@ def initialize(db):
         token_hash TEXT PRIMARY KEY, expires_at INTEGER NOT NULL)''')
     # Separate bindings preserve the existing table layouts for rollback compatibility.
     db.execute('CREATE TABLE IF NOT EXISTS assistant_oauth_resources (identifier_hash TEXT PRIMARY KEY, resource TEXT NOT NULL)')
+    db.execute('CREATE TABLE IF NOT EXISTS assistant_oauth_attempts (\n        code_hash TEXT PRIMARY KEY, device_id TEXT NOT NULL, subject TEXT NOT NULL,\n        approved_at INTEGER NOT NULL, completed_at INTEGER)')
     now = int(time.time())
     db.execute('DELETE FROM assistant_oauth_codes WHERE expires_at <= ?', (now,))
     db.execute('DELETE FROM agent_memberships WHERE token_hash IN (SELECT token_hash FROM assistant_oauth_tokens WHERE expires_at <= ?)', (now,))
@@ -139,6 +140,7 @@ def exchange(db, params, hash_token, now):
     client = client_for(params.get('client_id'))
     if not client or row[1] not in client['redirect_uris']:
         raise ValueError('invalid_client')
+    db.execute('UPDATE assistant_oauth_attempts SET completed_at=? WHERE code_hash=?', (now,hash_token(code)))
     db.execute('DELETE FROM assistant_oauth_codes WHERE code_hash=?', (hash_token(code),))
     db.execute('DELETE FROM assistant_oauth_resources WHERE identifier_hash=?', (hash_token(code),))
     token = secrets.token_urlsafe(32)
@@ -223,6 +225,8 @@ class HandlerMixin:
                     (self.app_hash(code), params['client_id'], callback, params['code_challenge'], device, account.subject, int(time.time()) + 120))
                 if params.get('resource'):
                     db.execute('INSERT INTO assistant_oauth_resources VALUES (?,?)', (self.app_hash(code), params['resource']))
+                db.execute('INSERT INTO assistant_oauth_attempts VALUES (?,?,?,?,NULL)',(self.app_hash(code),device,account.subject,int(time.time())))
+                db.execute('DELETE FROM assistant_oauth_attempts WHERE device_id=? AND subject=? AND rowid NOT IN (SELECT rowid FROM assistant_oauth_attempts WHERE device_id=? AND subject=? ORDER BY rowid DESC LIMIT 20)',(device,account.subject,device,account.subject))
                 self.redirect(callback + separator + urlencode({'code': code, 'state': params['state'], 'iss': self.app_origin}))
                 return True
             rows = db.execute('SELECT device_id,name FROM device_owners WHERE subject=?', (account.subject,)).fetchall()
@@ -231,5 +235,16 @@ class HandlerMixin:
         if params.get('resource'):
             hidden += '<input type="hidden" name="resource" value="' + escape(params['resource'], quote=True) + '">'
         options = ''.join(f'<option value="{escape(device, quote=True)}">{escape(name)}</option>' for device, name in rows)
-        self.household_page(f'<h1>Connect {escape(client["name"])}</h1><p>Choose the tablet this assistant may manage. It can read tablet status, replace content, change tile protection, and manage household access. Approve only an assistant you trust with full tablet access.</p><p>Your existing tablet pairing and saved content stay in place. Access expires after 30 days; you can revoke it under Access &amp; removal.</p><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{account.csrf}"><label>Tablet <select name="device">{options}</select></label><button name="decision" value="approve">Allow tablet access</button><button name="decision" value="deny">Cancel</button></form>', form_redirect=params['redirect_uri'])
+        self.household_page(f'<h1>Connect {escape(client["name"])}</h1><p>Choose the tablet this assistant may manage. It can read tablet status, replace content, change tile protection, and manage household access. Approve only an assistant you trust with full tablet access.</p><p>Your existing tablet pairing and saved content stay in place. Access expires after 30 days; you can revoke it under Access &amp; removal.</p><p>After approval, your assistant must confirm that it connected. If no confirmation appears, return to the tablet portal to check the connection attempt.</p><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{account.csrf}"><label>Tablet <select name="device">{options}</select></label><button name="decision" value="approve">Allow tablet access</button><button name="decision" value="deny">Cancel</button></form>', form_redirect=params['redirect_uri'])
         return True
+
+
+def connection_notice(db, subject, device_id):
+    if not subject:
+        return None
+    row = db.execute('SELECT approved_at,completed_at FROM assistant_oauth_attempts WHERE subject=? AND device_id=? ORDER BY rowid DESC LIMIT 1',(subject,device_id)).fetchone()
+    if not row or row[1]:
+        return None
+    if int(time.time()) - row[0] <= 120:
+        return 'Access approved. Waiting for your assistant to finish connecting. Return to the assistant to check its confirmation.'
+    return 'Your assistant did not finish connecting after approval. Return to the assistant and start a new connection. Your tablet pairing and saved content are unchanged.'
