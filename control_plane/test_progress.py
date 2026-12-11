@@ -1,5 +1,6 @@
 from contextlib import closing
 import json
+import sqlite3
 import time
 import unittest
 from unittest.mock import patch
@@ -8,6 +9,52 @@ from control_plane import progress, registry, launcher, assistant_oauth
 from control_plane import test_hosted as hosted_fixture
 from control_plane import test_interactive as app_fixture
 from control_plane import test_assistant_oauth as oauth_fixture
+
+
+class FirstObservationTests(unittest.TestCase):
+    def test_reopens_and_out_of_order_reports_preserve_first_and_latest(self):
+        with closing(sqlite3.connect(':memory:')) as db:
+            progress.initialize(db)
+            now = int(time.time())
+            for offset in (-20, -5, -30):
+                progress.record(db, 'tablet', 'deployment', 'loading', now + offset)
+            stage = progress.describe(db, 'tablet', 'deployment')['stages']['loading']
+            self.assertEqual(stage['first_observed_at'], progress.iso(now - 30))
+            self.assertEqual(stage['observed_at'], progress.iso(now - 5))
+            self.assertTrue(stage['first_observation_complete'])
+            progress.initialize(db)
+            self.assertEqual(progress.describe(db, 'tablet', 'deployment')['stages']['loading'], stage)
+
+    def test_event_and_receipt_minima_are_independent(self):
+        with closing(sqlite3.connect(':memory:')) as db:
+            progress.initialize(db)
+            with patch.object(progress.time, 'time', return_value=1000):
+                progress.record(db, 'tablet', 'deployment', 'loading', 900)
+            with patch.object(progress.time, 'time', return_value=1100):
+                progress.record(db, 'tablet', 'deployment', 'loading', 800)
+            stage = progress.describe(db, 'tablet', 'deployment')['stages']['loading']
+            self.assertEqual(stage['first_observed_at'], progress.iso(800))
+            self.assertEqual(stage['first_received_at'], progress.iso(1000))
+            self.assertEqual(stage['observed_at'], progress.iso(900))
+            self.assertEqual(stage['received_at'], progress.iso(1100))
+
+    def test_legacy_migration_marks_irrecoverable_history_incomplete(self):
+        with closing(sqlite3.connect(':memory:')) as db:
+            db.execute("""CREATE TABLE deployment_observations (
+                device_id TEXT, deployment_id TEXT, phase TEXT,
+                observed_at INTEGER, received_at INTEGER,
+                PRIMARY KEY(device_id,deployment_id,phase))""")
+            now = int(time.time())
+            db.execute('INSERT INTO deployment_observations VALUES (?,?,?,?,?)',
+                       ('tablet', 'deployment', 'active', now - 20, now - 10))
+            progress.initialize(db)
+            progress.record(db, 'tablet', 'deployment', 'active', now)
+            progress.initialize(db)
+            stage = progress.describe(db, 'tablet', 'deployment')['stages']['active']
+            self.assertFalse(stage['first_observation_complete'])
+            self.assertEqual(stage['first_observed_at'], progress.iso(now - 20))
+            self.assertEqual(stage['first_received_at'], progress.iso(now - 10))
+            self.assertEqual(stage['observed_at'], progress.iso(now))
 
 
 class ProgressTests(unittest.TestCase):
@@ -56,6 +103,23 @@ class ProgressTests(unittest.TestCase):
         self.assertEqual(json.loads(body),{'accepted':2,'discarded':1})
         self.assertEqual(self.request('GET','/v1/agent/deployments/'+'b'*32,self.agent)[1]['status'],'active')
         self.assertEqual(self.request('GET','/v1/agent/deployments/'+'d'*32,self.agent)[1]['readiness']['phase'],'loading')
+
+    def test_reopen_keeps_first_activation_and_recovery_uses_latest(self):
+        self.configure(); self.upload(); self.assign()
+        now = int(time.time() * 1000)
+        for phase, at in [('loading', now-4000), ('active', now-3000),
+                          ('failed', now-2000), ('loading', now-1000), ('active', now)]:
+            status, _, _ = self.http('POST', '/v1/device/report', f'Bearer {self.tablet}',
+                data={'reports': [{'id': 'b'*32, 'status': phase, 'event_time_ms': at}]})
+            self.assertEqual(status, 200)
+        result = self.request('GET', '/v1/agent/deployments/'+'b'*32, self.agent)[1]
+        self.assertEqual(result['status'], 'active')
+        self.assertEqual(result['readiness']['phase'], 'active')
+        stages = result['readiness']['stages']
+        self.assertEqual(stages['active']['first_observed_at'], progress.iso((now-3000)/1000))
+        self.assertEqual(stages['active']['observed_at'], progress.iso(now/1000))
+        self.assertEqual(stages['loading']['first_observed_at'], progress.iso((now-4000)/1000))
+        self.assertTrue(stages['active']['first_observation_complete'])
 
     def test_unavailable_route_has_retry_after_and_does_not_reassign(self):
         self.configure()

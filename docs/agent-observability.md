@@ -23,6 +23,10 @@ Deployment reads now include:
 | `displayed` | A subsequent heartbeat explicitly named this deployment on screen. |
 | `failed` | The runtime reported a recognized load failure. |
 
+Each stage now also includes `first_observed_at` (earliest retained event time), `first_received_at` (earliest retained server receipt), and `first_observation_complete`. The existing `observed_at` remains the latest event time; `received_at` remains the latest report receipt. Reopening a release advances latest observations without erasing its earliest retained event. Out-of-order reports can move the earliest event backward without regressing the latest event. Earliest event and receipt are independent minima and can belong to different reports.
+
+Existing stage rows migrate with `first_observation_complete: false`: the retained latest observation seeds the earliest-known fields, but previously overwritten history cannot be recovered. Newly tracked stages use `true`; this means server tracking began with that stage's first stored report, not that the tablet delivered every event. These fields are not a per-attempt event log. Do not subtract first timestamps across phases to claim a single attempt's duration, or count time awaiting tile selection as download latency. No runtime update is required for these additive server response fields.
+
 Launcher assignments intentionally add/update tiles rather than opening every experience. A tile at `received` with `awaiting_open: true` is waiting for the owner to open it; it is not stuck downloading. No background WebViews, players, or speculative downloads are created for every tile. This preserves the active-experience memory model and existing PIN gates. The launcher read includes each tile's readiness.
 
 For older runtimes, a valid visible-deployment heartbeat reconciles a missing `active` report for pending/superseded deployments. It does not fabricate inner-frame or API evidence, erase a recorded failure, or turn an unknown surface into Home.

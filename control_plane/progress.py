@@ -23,6 +23,15 @@ def initialize(db):
             device_id TEXT NOT NULL, deployment_id TEXT NOT NULL, kind TEXT NOT NULL,
             PRIMARY KEY(device_id,deployment_id));
     ''')
+    # Old rows retain only the latest observation; never label that as full history.
+    columns = {row[1] for row in db.execute('PRAGMA table_info(deployment_observations)')}
+    for name, definition in [('first_observed_at', 'REAL'), ('first_received_at', 'INTEGER'),
+                             ('first_observation_complete', 'INTEGER NOT NULL DEFAULT 0')]:
+        if name not in columns:
+            db.execute(f'ALTER TABLE deployment_observations ADD COLUMN {name} {definition}')
+    db.execute('''UPDATE deployment_observations
+        SET first_observed_at=observed_at, first_received_at=received_at
+        WHERE first_observed_at IS NULL''')
 
 
 def iso(value):
@@ -41,10 +50,15 @@ def record(db, device_id, identifier, phase, observed_at=None, origin=None):
             observed_at=MAX(observed_at,excluded.observed_at),received_at=excluded.received_at''',
             (device_id, identifier, origin, observed_at, now))
     else:
-        db.execute('''INSERT INTO deployment_observations VALUES (?,?,?,?,?)
+        db.execute('''INSERT INTO deployment_observations
+            (device_id,deployment_id,phase,observed_at,received_at,
+             first_observed_at,first_received_at,first_observation_complete)
+            VALUES (?,?,?,?,?,?,?,1)
             ON CONFLICT(device_id,deployment_id,phase) DO UPDATE SET
-            observed_at=MAX(observed_at,excluded.observed_at),received_at=excluded.received_at''',
-            (device_id, identifier, phase, observed_at, now))
+            observed_at=MAX(observed_at,excluded.observed_at),received_at=excluded.received_at,
+            first_observed_at=MIN(first_observed_at,excluded.first_observed_at),
+            first_received_at=MIN(first_received_at,excluded.first_received_at)''',
+            (device_id, identifier, phase, observed_at, now, observed_at, now))
 
 
 def observation(db, device_id, now=None):
@@ -57,8 +71,13 @@ def observation(db, device_id, now=None):
 
 
 def describe(db, device_id, identifier):
-    stages = {phase: {'observed_at': iso(observed), 'received_at': iso(received)}
-              for phase, observed, received in db.execute('SELECT phase,observed_at,received_at FROM deployment_observations WHERE device_id=? AND deployment_id=?', (device_id,identifier))}
+    stages = {phase: {'observed_at': iso(observed), 'received_at': iso(received),
+                      'first_observed_at': iso(first_observed), 'first_received_at': iso(first_received),
+                      'first_observation_complete': bool(complete)}
+              for phase, observed, received, first_observed, first_received, complete in db.execute(
+                  '''SELECT phase,observed_at,received_at,first_observed_at,first_received_at,
+                     first_observation_complete FROM deployment_observations
+                     WHERE device_id=? AND deployment_id=?''', (device_id,identifier))}
     phases = ['queued','received','loading','downloaded','verified','outer_loaded','inner_rendered','active','displayed','failed']
     # Failures are only current if newer than the last successful render.
     candidates = {p for p in stages if p not in ('queued','received')} or set(stages)
