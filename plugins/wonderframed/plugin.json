@@ -88,7 +88,8 @@
               "expected_behavior": "Do not claim access to another household. Explain that the connection is scoped to the owner-approved tablet."
             }
           ]
-        }
+        },
+        "demo_recording_url": "https://vibedash-phi.vercel.app/review/wonderframed-review-walkthrough.mp4"
       },
       "publication": {
         "release_notes": "Initial public distribution package for owner-approved tablet status, private app previews, and screen assignment."

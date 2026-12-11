@@ -1,27 +1,28 @@
 # Wonderframed public ChatGPT plugin submission
 
-## Current status — December 10, 2026
+## Current status — December 11, 2026
 
-The registry MCP/OAuth implementation is deployed and a private ChatGPT plugin has completed owner approval for Tab A8. That proves the authorization path, not public distribution or a full Dot task. The private plugin is not the install link for other households.
+Publisher Brendan Roche is verified. Public plugin draft `plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6`, version 0.2.1, is uploaded in the Personal organization / Default project: https://platform.openai.com/plugins/manage/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6 . It is not submitted, approved, or published.
 
-The individual publisher identity Brendan Roche is verified. Public plugin draft `plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6` (version 0.2.0) is uploaded in the Personal organization / Default project: https://platform.openai.com/plugins/manage/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6 . It is not submitted, approved, or published. Automated findings require privacy and terms URLs, review information, and MCP setup/domain verification.
+- Owner-approved support, privacy and terms pages are live on Vercel, and the uploaded metadata has no findings.
+- The registry domain is verified. The dedicated synthetic reviewer account is enabled; its credentials and sign-in instructions were saved only in Platform's secure review form, with the owner's explicit approval.
+- Platform's OAuth scanner authorized only the synthetic reviewer tablet, discovered all 11 MCP tools, and completed with no findings.
+- Production includes the browser reviewer-login fix (PR 11, `4777697`) and the exact-client Platform redirect-chain fix (PR 13, `1805054`). Existing Muse and private pilot client validation is preserved.
+- Live service checks passed for reviewer login, S256 PKCE, refusal to authorize an unrelated household tablet, capability/library/source reads, preview upload without changing assignment, required assignment approval, and pending sample assignment without invented hardware confirmation.
+- The browser counter was clicked from 0 to 3. This is browser interaction verification, not Android rendering/touch/save qualification.
+- The package supplies five positive and three negative agent prompt cases. Natural-language agent behavior has not been executed against the public draft; do not attest otherwise.
 
-Production commit `3176f56` deployed successfully to Render; the support page is live on Vercel. OpenAI Platform confirms the registry domain is verified. The submission OAuth client document is `https://chatgpt.com/oauth/X0pcu6ciU7Zc/client.json`, with exact callback `https://chatgpt.com/connector/oauth/X0pcu6ciU7Zc`. Its public metadata was verified directly. The follow-up implementation pins this pair separately from the private pilot and maintains resource binding; it does not allow arbitrary client-document URLs.
-
-`plugins/wonderframed` is the public-package draft. It contains the real MCP/authentication configuration, product icon, listing text, and exactly five positive / three negative review cases. The review cases are a plan; they have not been executed with a dedicated reviewer account. Do not attest that they have.
+The 90-second, silent, 1280×720 API walkthrough is at `public/review/wonderframed-review-walkthrough.mp4`, with an accessible wrapper and transcript under `/review/`. It was generated from a fresh live verification run and visually inspected. It explicitly identifies the synthetic data, absence of physical hardware, and API-only scope. It is not a ChatGPT conversation or screen recording. No password, access token, authorization code or household content appears in it.
 
 ## Finish the submission
 
-1. The owner chooses and verifies the individual or business developer identity in OpenAI Platform. The owner chose individual publication as Brendan Roche. Use that verified public name as `extensions.com.openai.interface.developerName`; do not substitute an unverified product name.
-2. Supply real, approved public support, privacy-policy, and terms-of-service URLs in the listing. A support page uses the owner-approved contact roche.brendan.94@gmail.com. Privacy and terms drafts are in docs/legal-drafts; they are intentionally outside public hosting and must be reviewed before publication. Hosting/log/backup retention remains to be confirmed. Do not invent policy promises or use placeholder URLs as completed submission metadata.
-3. Prepare a dedicated reviewer account with synthetic data and an accessible sample tablet. Keep credentials outside source, chat, and the ZIP; enter them only in the secure Review details form. Do not offer the household's Google accounts or real tablet content to reviewers. The reviewer needs a working sign-in that does not depend on the owner approving MFA, emailed codes, or private-network access.
-4. Execute every packaged review case with that account, record results, and provide a reviewer-accessible video walkthrough in `review.demo_recording_url`.
-5. Run `python3 scripts/prepare-public-plugin.py --zip /private/tmp/wonderframed-public-draft.zip`. This reports missing fields and exits nonzero while package requirements remain. Producing a draft ZIP does not mean the package is ready for review.
-6. Upload through `https://platform.openai.com/plugins`, complete registry-domain verification, connect and scan the MCP server, and resolve blocking findings.
-7. Review the actual policy attestations with the owner before submission. Submit for OpenAI review, address feedback, and publish the approved version. A private plugin install or workspace publication does not complete this step.
-8. Verify the resulting listing can be installed from an unrelated ChatGPT account. Then set `WONDERFRAMED_CHATGPT_PLUGIN_URL` on the registry to that exact public `https://chatgpt.com/plugins/...` listing URL and deploy. URL syntax validation does not prove publication; the operator must confirm public availability first.
+1. Deploy the walkthrough assets, then confirm the HTTPS video and transcript are accessible without login. The video URL is recorded in the local manifest's `review.demo_recording_url` and can be saved directly in Platform's supporting-content form for uploaded version 0.2.1.
+2. Confirm the secure reviewer credentials remain present and the MCP scan remains configured, with no blocking findings. Review the current test-case expectations and disclose the fixture/verification limitations above.
+3. Inspect the actual submission attestations and obtain owner approval before accepting legal commitments or submitting them. Do not claim natural-language test cases or physical tablet checks that have not been run.
+4. Submit for OpenAI review only when requirements are satisfied; address feedback, then publish after approval.
+5. Verify installation from an unrelated ChatGPT account. Only then set `WONDERFRAMED_CHATGPT_PLUGIN_URL` to the published listing and deploy the customer handoff. Keep the public link unset while this remains a draft.
 
-The uploadable draft excludes secrets. Publisher verification, legal URLs, review-account credentials, domain verification, test execution, video, attestations, approval, and actual publication are separate requirements the local package checker cannot certify.
+The local package checker reports no missing package fields once the walkthrough URL is set. It does not certify external review requirements, attestations, approval, publication, or installation by another household.
 
 ## Customer journey after publication
 
