@@ -21,40 +21,52 @@ SCOPE = 'tablet:manage'
 TOKEN_SECONDS = 30 * 24 * 60 * 60
 OPENAI_CLIENT = 'https://chatgpt.com/oauth/client.json'
 OPENAI_CALLBACK = 'https://chatgpt.com/connector_platform_oauth_redirect'
+OPENAI_SUBMISSION_CLIENT = 'https://chatgpt.com/oauth/X0pcu6ciU7Zc/client.json'
+OPENAI_SUBMISSION_CALLBACK = 'https://chatgpt.com/connector/oauth/X0pcu6ciU7Zc'
+OPENAI_CLIENTS = {
+    OPENAI_CLIENT: OPENAI_CALLBACK,
+    OPENAI_SUBMISSION_CLIENT: OPENAI_SUBMISSION_CALLBACK,
+}
 _metadata_lock = threading.Lock()
 _metadata_cache = None
 
 
-def openai_client():
+def openai_client(identifier=OPENAI_CLIENT):
     # Pinned public document only: no user-controlled fetch URLs or redirects.
     global _metadata_cache
+    if identifier not in OPENAI_CLIENTS:
+        raise ValueError('Unknown OpenAI client.')
+    callback = OPENAI_CLIENTS[identifier]
     if __package__:
         from .portal_auth import google_http
     else:
         from portal_auth import google_http
     with _metadata_lock:
-        if _metadata_cache and _metadata_cache[0] > time.monotonic():
-            return _metadata_cache[1]
+        if _metadata_cache is None:
+            _metadata_cache = {}
+        cached = _metadata_cache.get(identifier)
+        if cached and cached[0] > time.monotonic():
+            return cached[1]
         try:
-            with google_http.open(Request(OPENAI_CLIENT, headers={'Accept': 'application/json'}), timeout=5) as response:
+            with google_http.open(Request(identifier, headers={'Accept': 'application/json'}), timeout=5) as response:
                 raw = response.read(16385)
                 if len(raw) > 16384:
                     raise ValueError('Client metadata too large.')
                 data = json.loads(raw)
-            if (data.get('client_id') != OPENAI_CLIENT or
-                    data.get('redirect_uris') != [OPENAI_CALLBACK] or
+            if (data.get('client_id') != identifier or
+                    data.get('redirect_uris') != [callback] or
                     'none' not in data.get('token_endpoint_auth_methods_supported', [])):
                 raise ValueError('Unexpected OpenAI client metadata.')
         except (URLError, TimeoutError, ValueError, TypeError, AttributeError) as error:
             raise ValueError('OpenAI client metadata could not be verified.') from error
-        client = {'name': 'ChatGPT', 'redirect_uris': [OPENAI_CALLBACK]}
-        _metadata_cache = (time.monotonic() + 300, client)
+        client = {'name': 'ChatGPT', 'redirect_uris': [callback]}
+        _metadata_cache[identifier] = (time.monotonic() + 300, client)
         return client
 
 
 def client_for(identifier):
-    if identifier == OPENAI_CLIENT:
-        return openai_client()
+    if identifier in OPENAI_CLIENTS:
+        return openai_client(identifier)
     return clients().get(identifier)
 
 
@@ -100,7 +112,7 @@ def authorization(params, resource=None):
     if not client or params.get('redirect_uri') not in client['redirect_uris']:
         raise ValueError('Unknown assistant or callback. The connector must be registered first.')
     if ((params.get('resource') and params.get('resource') != resource) or
-            (params.get('client_id') == OPENAI_CLIENT and (not resource or params.get('resource') != resource))):
+            (params.get('client_id') in OPENAI_CLIENTS and (not resource or params.get('resource') != resource))):
         raise ValueError('Use the canonical MCP resource.')
     if (params.get('response_type') != 'code' or params.get('scope') != SCOPE or
             params.get('code_challenge_method') != 'S256' or
