@@ -6,13 +6,15 @@ import time
 import unittest
 from contextlib import closing
 from unittest.mock import patch
-from urllib.parse import urlencode
+from urllib.parse import urlencode, parse_qs, urlsplit
 from control_plane import reviewer, registry, portal_auth, test_assistant_oauth
 
 
 class ReviewerTest(unittest.TestCase):
     http = test_assistant_oauth.AssistantOAuthTest.http
     approve = test_assistant_oauth.AssistantOAuthTest.approve
+    request = test_assistant_oauth.AssistantOAuthTest.request
+    token = test_assistant_oauth.AssistantOAuthTest.token
 
     def setUp(self):
         test_assistant_oauth.AssistantOAuthTest.setUp(self)
@@ -47,6 +49,13 @@ class ReviewerTest(unittest.TestCase):
         self.assertEqual(self.approve()[0],403)
         status,headers,_=self.approve(device=reviewer.DEVICE)
         self.assertEqual(status,303)
+        callback=re.search(rb'Location: ([^\r\n]+)',headers).group(1).decode()
+        status,result=self.token(parse_qs(urlsplit(callback).query)['code'][0])
+        self.assertEqual(status,200)
+        token=result['access_token']
+        self.assertEqual(self.request('GET','/v1/agent/device',token)[1]['device_id'],reviewer.DEVICE)
+        library=self.request('GET','/v1/agent/apps',token)[1]
+        self.assertIn('Sample counter',json.dumps(library))
         for route in ('/portal/claim','/portal/join','/portal/household'):
             self.assertEqual(self.http('POST',route,form={'csrf':self.csrf},cookie=self.cookie)[0],403)
         self.assertEqual(self.http('GET','/portal/apps/source?device=tablet&id='+'a'*32,cookie=self.cookie)[0],404)
