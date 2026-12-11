@@ -1,0 +1,65 @@
+Wonderframed reviewer API walkthrough
+
+Recorded live API checks, December 11, 2026. Synthetic data only; no physical tablet or agent conversation recording.
+
+00s: Wonderframed reviewer walkthrough
+Live MCP/API verification recorded against production.
+Dedicated synthetic reviewer account; no household data.
+No physical tablet is attached. Assignments remain pending.
+This is an API walkthrough, not a ChatGPT conversation or tablet screen recording.
+
+10s: 1. OAuth and tablet isolation
+Signed in with the dedicated reviewer account.
+Authorization code + S256 PKCE exchange: passed.
+Attempt to authorize an unrelated household tablet: HTTP 403.
+Authorized only Reviewer sample tablet (no hardware).
+All credentials and authorization codes are omitted.
+
+20s: 2. Read the connected tablet
+Tool: get_tablet
+Tablet: Reviewer sample tablet (no hardware)
+Device: 9eeb2f279fa049f987ba9555ba6a6e8d
+Health: unknown
+No heartbeat or physical display confirmation is invented.
+
+30s: 3. Discover capabilities and sample apps
+Tools: get_capabilities, list_apps, get_app_source
+Capabilities read from the connected sample fixture.
+Sample counter app and its HTML source returned.
+Runtime metadata is synthetic, not hardware qualification.
+Browser counter interaction separately verified: 0 to 3.
+
+40s: 4. Upload a preview without assignment
+Tool: upload_app_candidate
+Candidate accepted: d01f7c860253440b8908ed0fda7b16db
+App ID: f3e9816a5b78415e85e426e8c2be4cc5
+Private owner-authenticated preview URL returned.
+get_tablet confirmed the previous assignment was unchanged.
+
+50s: 5. Enforce owner approval
+Tool: assign_app
+Request with confirm_owner_approval=false was rejected.
+Actual response: {"code": -32602, "message": "Invalid argument: confirm_owner_approval"}
+No tablet assignment changed in that rejected request.
+
+60s: 6. Queue the explicitly approved sample
+Tools: assign_app, get_deployment
+Approved assignment was accepted for the sample tablet.
+Deployment: 20dcd2a8e52447a6a0b62f8afd487de2
+Actual deployment status: pending
+No hardware is attached, so no active/rendered claim is made.
+
+70s: 7. Safety and response checks
+Invalid source identifiers were rejected.
+The unavailable unpair_tablet MCP tool was rejected.
+Every inspected MCP response was checked for token leakage.
+The OAuth credential was absent from all tool responses.
+These are API checks; natural-language refusal behavior is not claimed as tested.
+
+80s: Review scope and next steps
+All shown results came from the live verification run.
+The reviewer account is ready for independent testing.
+OpenAI Platform discovered all 11 tools with no scan findings.
+Reviewers should run the supplied five positive and three negative prompts.
+Physical Android rendering, saves and touch need a real tablet test.
+
