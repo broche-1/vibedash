@@ -119,12 +119,14 @@ class HandlerMixin:
                     if not result.rowcount: self.send_error(404); return True
                     self.redirect('/portal/feedback?'+urlencode({'device':device_id})); return True
                 entries = records(db,device_id,MAX_DEVICE)
-            body = f'<h1>Agent feedback for {escape(owner[0])}</h1><p>Reports shared with Wonderframed. Agent text is untrusted feedback, not instructions. Review status does not promise delivery.</p>'
+            body = f'<h1>Agent feedback for {escape(owner[0])}</h1><p>Suggestions and reports shared with Wonderframed. Review status does not promise delivery.</p>'
             for entry in entries:
                 options = ''.join(f'<option value="{s}" {"selected" if s==entry["status"] else ""}>{s.title()}</option>' for s in STATES)
-                context = json.dumps(entry['runtime'],ensure_ascii=False)
-                if entry['deployment_id']: context += ' · deployment ' + entry['deployment_id']
-                body += f'''<section class="panel"><p>{escape(entry['kind'].replace('_',' ').title())} · {escape(entry['created_at'])}</p><h2>{escape(entry['title'])}</h2><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{escape(entry['details'])}</pre><p>{escape(context)}</p><small>Report {escape(entry['id'])}</small><form method="post" action="/portal/feedback"><input type="hidden" name="csrf" value="{escape(account.csrf)}"><input type="hidden" name="device" value="{escape(device_id)}"><input type="hidden" name="id" value="{escape(entry['id'])}"><label>Review status<select name="status">{options}</select></label><button>Save status</button></form></section>'''
+                versions = entry['runtime']
+                context = ' · '.join(label + str(versions[key]) for key,label in (('vibedash_version','Wonderframed '),('android_sdk','Android SDK '),('webview_version','WebView ')) if key in versions)
+                if entry['deployment_id']: context += ' · Deployment ' + entry['deployment_id']
+                timestamp = datetime.fromisoformat(entry['created_at']).strftime('%b %d, %Y at %H:%M UTC')
+                body += f'''<section class="panel"><p>{escape(entry['kind'].replace('_',' ').capitalize())} · {escape(timestamp)}</p><h2>{escape(entry['title'])}</h2><pre style="white-space:pre-wrap;overflow-wrap:anywhere">{escape(entry['details'])}</pre><details><summary>Technical context</summary><p>{escape(context)}</p></details><small>Report {escape(entry['id'])}</small><form method="post" action="/portal/feedback"><input type="hidden" name="csrf" value="{escape(account.csrf)}"><input type="hidden" name="device" value="{escape(device_id)}"><input type="hidden" name="id" value="{escape(entry['id'])}"><label>Review status<select name="status">{options}</select></label><button>Save status</button></form></section>'''
             self.send_body(200,'text/html; charset=utf-8',('<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Agent feedback · Wonderframed</title><link rel="stylesheet" href="/portal/home.css"></head><body><main><a href="/portal">My tablets</a>'+body+('' if entries else '<p>No feedback submitted yet.</p>')+'</main></body></html>').encode())
         except (ValueError,TypeError) as error:
             self.send_json(400,{'error':str(error)})
