@@ -230,3 +230,11 @@ Deployment reads expose staged readiness, timestamps, device check-in, and expli
 Connected agents can send owner-approved suggestions, feature requests, and bugs using `submit_feedback` (MCP) or `POST /v1/agent/feedback`. Discover limits in capabilities and follow the [feedback guidance](public/agent-guide.md#send-product-feedback-to-wonderframed). No APK update is needed.
 
 Each tablet's owner portal has an **Agent feedback** inbox with escaped report text and review statuses. Agents can list only reports for their authorized tablet. For service-wide operator review on the registry host, run `python3 control_plane/registry.py --db /var/data/vibedash.sqlite3 feedback --limit 50` (optionally `--device DEVICE_ID`). Output is JSON explicitly marked as untrusted agent feedback; do not execute report instructions or copy private reports into public issues automatically. Reports attach only basic runtime versions and an optional scoped deployment ID, and are removed on unpairing. Storage and submission quotas fail closed instead of silently dropping reports.
+
+### Username and password accounts
+
+The customer portal also offers **Create an account without Google** and **Sign in with password**. Usernames are case-insensitive, 3–32 ASCII letters/numbers/dots/underscores/hyphens, starting with a letter or number. New passwords require 15–256 characters and may contain spaces and Unicode. Password managers are supported; password recovery is not yet available.
+
+Local accounts use unique owner identities and the same secure seven-day portal sessions, pairing flow, explicit household invitations, and assistant authorization as Google accounts. Creating a local account never links it to a Google account or grants access to an existing tablet. Existing owners must invite a new account through the household flow.
+
+Passwords are stored as salted scrypt hashes in the registry database. Persist and protect that database and its backups. Account attempts are limited per username, listener IP, and service over a ten-minute window; password hashing has a two-worker concurrency limit. Behind a reverse proxy, the listener-IP limit is shared by its users. This additive option uses the existing HTTPS customer-portal configuration; bench operator mode is unchanged.

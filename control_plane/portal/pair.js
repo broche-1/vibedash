@@ -1,25 +1,22 @@
-const invitation = new URLSearchParams(window.location.hash.slice(1)).get("invite");
+const params = new URLSearchParams(window.location.hash.slice(1));
+const invitation = params.get("invite");
 if (invitation && /^[A-Za-z0-9_-]{43}$/.test(invitation)) {
-    const login = document.querySelector('form[action="/portal/login"]');
-    if (login) {
-        const field = document.createElement('input');
-        field.type = 'hidden'; field.name = 'invite'; field.value = invitation;
-        login.append(field);
+    for (const form of document.querySelectorAll('form[action="/portal/login"], form[action="/portal/signup"], form[action="/portal/password-login"]')) {
+        let field = form.querySelector('[name="invite"]');
+        if (!field) { field = document.createElement('input'); field.type = 'hidden'; field.name = 'invite'; form.append(field); }
+        field.value = invitation;
     }
 }
-const code = new URLSearchParams(window.location.hash.slice(1)).get("code");
+const code = params.get("code");
 if (code && /^[0-9A-F]{8}$/.test(code)) {
-    const input = document.querySelector("#code");
-    if (input) {
-        input.value = code;
-        document.querySelector("#pairing").hidden = false;
+    for (const input of document.querySelectorAll('input[name="code"]')) input.value = code;
+    const pairing = document.querySelector("#pairing");
+    if (pairing) {
+        pairing.hidden = false;
         document.querySelector("#tablets").hidden = true;
         const field = document.querySelector("#pairing-code-field");
         const ready = document.querySelector("#pairing-code-ready");
-        if (field && ready) {
-            field.hidden = true;
-            ready.hidden = false;
-        }
+        if (field && ready) { field.hidden = true; ready.hidden = false; }
         history.replaceState(null, "", window.location.pathname);
     }
 }
