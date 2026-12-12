@@ -8,6 +8,9 @@
   <style>
     body { margin: 0; background: #f7f6ef; color: #202c26; font: 16px/1.5 system-ui, sans-serif; }
     main { max-width: 30rem; margin: 10vh auto 0; padding: 1.5rem; }
+    label { display: block; margin: .75rem 0; }
+    input { display: block; box-sizing: border-box; width: 100%; padding: .6rem; font: inherit; }
+    summary { cursor: pointer; margin-top: 1rem; }
     button { min-height: 2.75rem; padding: .5rem 1rem; font: inherit; border-radius: .45rem; border: 1px solid #21543f; background: #21543f; color: white; cursor: pointer; }
   </style>
 <link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png">
@@ -20,11 +23,29 @@
 <body>
   <main>
     <h1>Sign in to Wonderframed</h1>
-    <p>Use your Google account to claim and manage your tablets.</p>
+    <p>Sign in or create an account to claim and manage your tablets.</p>
     <form method="post" action="/portal/login">
-      <input id="code" name="code" type="hidden">
+      <!--account-fields-->
       <button>Continue with Google</button>
     </form>
+    <hr>
+    <p role="alert"><!--account-error--></p>
+    <form method="post" action="/portal/password-login">
+      <!--account-fields-->
+      <label>Username <input name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,31}"></label>
+      <label>Password <input name="password" type="password" autocomplete="current-password" required maxlength="256"></label>
+      <button>Sign in with password</button>
+    </form>
+    <details><summary>Create an account without Google</summary>
+      <p>Choose a username and a password of at least 15 characters. Save them in your password manager. Password recovery is not available yet.</p>
+      <p>This creates a separate account. To access an existing household tablet, ask an owner for an invitation.</p>
+      <form method="post" action="/portal/signup">
+        <!--account-fields-->
+        <label>Username <input name="username" autocomplete="username" required minlength="3" maxlength="32" pattern="[A-Za-z0-9][A-Za-z0-9_.-]{2,31}"></label>
+        <label>Password <input name="password" type="password" autocomplete="new-password" required minlength="15" maxlength="256"></label>
+        <button>Create account</button>
+      </form>
+    </details>
   </main>
 </body>
 </html>
