@@ -231,7 +231,11 @@ class HandlerMixin:
         return False
 
     def app_capabilities(self):
-        return {**capabilities(), 'deployment_observations': {'version':1, 'home':'health.surface', 'stages':'deployment.readiness', 'requires_runtime':'0.3.5', 'evidence':'Transport/render observations do not attest task correctness.'}, 'hosted_apps': hosted.capabilities(self.hosted_config)}
+        if __package__:
+            from . import feedback
+        else:
+            import feedback
+        return {**capabilities(), 'feedback': feedback.capabilities(), 'deployment_observations': {'version':1, 'home':'health.surface', 'stages':'deployment.readiness', 'requires_runtime':'0.3.5', 'evidence':'Transport/render observations do not attest task correctness.'}, 'hosted_apps': hosted.capabilities(self.hosted_config)}
 
     def app_release_url(self, db, device_id, identifier):
         return hosted.release_url(db, self.hosted_config, device_id, identifier) or self.app_origin + DEVICE_PATH + identifier

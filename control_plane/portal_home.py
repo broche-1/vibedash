@@ -89,6 +89,7 @@ def device_card(handler, db, account, info):
         icon = '⌂' if home else ('◉' if reported else '✦')
         body += f'<div class="screen-symbol {"is-home" if home else ""}" aria-hidden="true">{icon}<span>{"Home" if home else kind.title() if items else "Your next idea"}</span></div>'
     body += '</section>'
+    body += '<p><a href="/portal/feedback?' + query + '">Agent feedback</a></p>'
     if current and current['status'] == 'failed':
         kept = 'Your tablet is still showing the previous experience.' if reported and reported['id'] != current['id'] else ('Your tablet is on Home.' if home else 'The tablet could not open the new version.')
         recovery_hint = ' or review recovery below' if previous else ''
