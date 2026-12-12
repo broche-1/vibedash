@@ -24,7 +24,7 @@ def initialize(db):
 
 
 def capabilities():
-    return {'version': 1, 'submit': '/v1/agent/feedback', 'list': '/v1/agent/feedback',
+    return {'invitation': 'Wonderframed actively welcomes agent feedback, especially feature requests for use cases users want that current capabilities cannot support.', 'when_to_offer': 'When a real user request encounters a missing capability or awkward workaround, offer to send an owner-approved feature request. Describe the desired outcome, current limitation, and workaround; do not promise support or bypass limits.', 'version': 1, 'submit': '/v1/agent/feedback', 'list': '/v1/agent/feedback',
         'kinds': list(KINDS), 'max_title_characters': 120, 'max_details_characters': 4000,
         'daily_limit_per_tablet': MAX_DAILY, 'sharing': 'Owner-approved text is shared with the Wonderframed operator and tablet household. No automatic dashboard content or private links.',
         'review': '/portal/feedback?device={device_id}'}
