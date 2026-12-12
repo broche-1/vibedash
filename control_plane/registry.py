@@ -18,9 +18,10 @@ from string import Template
 from tempfile import TemporaryFile
 import time
 try:
-    from . import reviewer
+    from . import reviewer, password_auth
 except ImportError:
     import reviewer
+    import password_auth
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
@@ -153,6 +154,7 @@ def connect(path):
                 PRIMARY KEY (device_id, id)
             )
         """)
+        password_auth.initialize(db)
         agent_connect.initialize(db)
         media.initialize(db)
         interactive.initialize(db)
@@ -570,6 +572,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 # Reviewers use MCP for sample writes; they cannot claim devices,
                 # accept household invitations, or mutate portal account access.
                 self.send_error(403)
+                return
+            if google_signin and self.path in ("/portal/signup", "/portal/password-login"):
+                password_auth.submit(self, (portal_files / "login.html").read_text())
                 return
             if self.dispatch_feedback("POST"):
                 return
@@ -1042,13 +1047,11 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     if row:
                         return portal_auth.PortalAccount(row[0], token_hash("csrf:" + session))
                 if self.command == "GET":
-                    login = (portal_files / "login.html").read_bytes()
-                    if urlsplit(self.path).path == "/oauth/authorize":
-                        field = '<input type="hidden" name="oauth_return" value="' + escape(self.path, quote=True) + '">'
-                        login = login.replace(b'<button>', field.encode() + b'<button>', 1)
+                    login = (portal_files / "login.html").read_text()
+                    context = {"oauth_return": self.path} if urlsplit(self.path).path == "/oauth/authorize" else {}
                     if review_login:
-                        login = login.replace(b'</main>', b'<p><a href="/review">Reviewer demo sign-in</a> (sample data only)</p></main>')
-                    self.send_body(200, "text/html; charset=utf-8", login, google_login=True)
+                        login = login.replace('</main>', '<p><a href="/review">Reviewer demo sign-in</a> (sample data only)</p></main>')
+                    password_auth.page(self, login, context)
                 else:
                     self.redirect("/portal")
                 return None
