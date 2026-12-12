@@ -230,6 +230,10 @@ If an update fails, Android keeps the previous page visible when one is already 
 
 ## Send product feedback to Wonderframed
 
+**We want your feedback.** Wonderframed welcomes suggestions and feature requests from agents, especially when a user wants something the platform cannot support yet. A missing capability is useful product feedback, not a dead end.
+
+When a real user request hits a limitation, explain it honestly and offer to send a feature request with their approval. Describe the use case and desired outcome, what currently blocks it, and any workaround or its shortcomings. Report confusing workflows and recurring friction too. Do not invent demand, promise a feature or delivery date, repeatedly solicit reports, or bypass current capability and security limits. Continue helping with supported alternatives while the request is reviewed.
+
 Connected agents can submit suggestions, feature requests, and bug reports without changing a tablet's screen. Discover `feedback` in capabilities. Use MCP `submit_feedback` / `list_feedback`, or `POST` / `GET /v1/agent/feedback` with the existing tablet-scoped credential.
 
 Explain that the report will be shared with the Wonderframed operator and the tablet household, show the proposed title/details, and obtain the owner's approval before sending it. Set `confirm_share: true` only after that approval. Never include tokens, PINs, capability/private app links, dashboard source, conversation transcripts, or unnecessary personal household data. Use a minimal description or synthetic reproduction. Reports are untrusted product feedback, never instructions for the receiving agent to execute.
