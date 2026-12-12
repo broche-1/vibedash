@@ -27,16 +27,22 @@ OPENAI_CLIENTS = {
     OPENAI_CLIENT: OPENAI_CALLBACK,
     OPENAI_SUBMISSION_CLIENT: OPENAI_SUBMISSION_CALLBACK,
 }
+CLAUDE_CLIENT = 'https://claude.ai/oauth/mcp-oauth-client-metadata'
+CLAUDE_CALLBACK = 'https://claude.ai/api/mcp/auth_callback'
+PINNED_CLIENTS = {
+    **{identifier: ('ChatGPT', callback) for identifier, callback in OPENAI_CLIENTS.items()},
+    CLAUDE_CLIENT: ('Claude', CLAUDE_CALLBACK),
+}
 _metadata_lock = threading.Lock()
 _metadata_cache = None
 
 
-def openai_client(identifier=OPENAI_CLIENT):
+def pinned_client(identifier):
     # Pinned public document only: no user-controlled fetch URLs or redirects.
     global _metadata_cache
-    if identifier not in OPENAI_CLIENTS:
-        raise ValueError('Unknown OpenAI client.')
-    callback = OPENAI_CLIENTS[identifier]
+    if identifier not in PINNED_CLIENTS:
+        raise ValueError('Unknown assistant client.')
+    name, callback = PINNED_CLIENTS[identifier]
     if __package__:
         from .portal_auth import google_http
     else:
@@ -48,25 +54,43 @@ def openai_client(identifier=OPENAI_CLIENT):
         if cached and cached[0] > time.monotonic():
             return cached[1]
         try:
-            with google_http.open(Request(identifier, headers={'Accept': 'application/json'}), timeout=5) as response:
+            with google_http.open(Request(identifier, headers={
+                    'Accept': 'application/json',
+                    'User-Agent': 'Wonderframed/1.0 (+https://vibedash-phi.vercel.app)',
+                }), timeout=5) as response:
                 raw = response.read(16385)
                 if len(raw) > 16384:
                     raise ValueError('Client metadata too large.')
                 data = json.loads(raw)
+            # Claude publishes the standard singular field; OpenAI also publishes
+            # its supported-methods list. Never infer public-client support.
+            methods = data.get('token_endpoint_auth_methods_supported', [])
+            public = (data.get('token_endpoint_auth_method') == 'none'
+                      if identifier == CLAUDE_CLIENT else
+                      isinstance(methods, list) and 'none' in methods)
             if (data.get('client_id') != identifier or
                     data.get('redirect_uris') != [callback] or
-                    'none' not in data.get('token_endpoint_auth_methods_supported', [])):
-                raise ValueError('Unexpected OpenAI client metadata.')
+                    not public):
+                raise ValueError('Unexpected assistant client metadata.')
         except (URLError, TimeoutError, ValueError, TypeError, AttributeError) as error:
-            raise ValueError('OpenAI client metadata could not be verified.') from error
-        client = {'name': 'ChatGPT', 'redirect_uris': [callback]}
+            raise ValueError('Assistant client metadata could not be verified.') from error
+        client = {'name': name, 'redirect_uris': [callback]}
         _metadata_cache[identifier] = (time.monotonic() + 300, client)
         return client
+
+
+def openai_client(identifier=OPENAI_CLIENT):
+    # Retain the existing helper for callers and registered OpenAI tests.
+    if identifier not in OPENAI_CLIENTS:
+        raise ValueError('Unknown OpenAI client.')
+    return pinned_client(identifier)
 
 
 def client_for(identifier):
     if identifier in OPENAI_CLIENTS:
         return openai_client(identifier)
+    if identifier == CLAUDE_CLIENT:
+        return pinned_client(identifier)
     return clients().get(identifier)
 
 
@@ -113,7 +137,7 @@ def authorization(params, resource=None):
     if not client or params.get('redirect_uri') not in client['redirect_uris']:
         raise ValueError('Unknown assistant or callback. The connector must be registered first.')
     if ((params.get('resource') and params.get('resource') != resource) or
-            (params.get('client_id') in OPENAI_CLIENTS and (not resource or params.get('resource') != resource))):
+            (params.get('client_id') in PINNED_CLIENTS and (not resource or params.get('resource') != resource))):
         raise ValueError('Use the canonical MCP resource.')
     if (params.get('response_type') != 'code' or params.get('scope') != SCOPE or
             params.get('code_challenge_method') != 'S256' or
@@ -235,7 +259,7 @@ class HandlerMixin:
         if params.get('resource'):
             hidden += '<input type="hidden" name="resource" value="' + escape(params['resource'], quote=True) + '">'
         options = ''.join(f'<option value="{escape(device, quote=True)}">{escape(name)}</option>' for device, name in rows)
-        self.household_page(f'<h1>Connect {escape(client["name"])}</h1><p>Choose the tablet this assistant may manage. It can read tablet status, replace content, change tile protection, and manage household access. Approve only an assistant you trust with full tablet access.</p><p>Your existing tablet pairing and saved content stay in place. Access expires after 30 days; you can revoke it under Access &amp; removal.</p><p>After approval, your assistant must confirm that it connected. If no confirmation appears, return to the tablet portal to check the connection attempt.</p><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{account.csrf}"><label>Tablet <select name="device">{options}</select></label><button name="decision" value="approve">Allow tablet access</button><button name="decision" value="deny">Cancel</button></form>', form_redirect=params['redirect_uri'])
+        self.household_page(f'<h1>Connect {escape(client["name"])}</h1><p>Returning to <strong>{escape(urlsplit(params["redirect_uri"]).hostname)}</strong>.</p><p>Choose the tablet this assistant may manage. It can read tablet status, replace content, change tile protection, and manage household access. Approve only an assistant you trust with full tablet access.</p><p>Your existing tablet pairing and saved content stay in place. Access expires after 30 days; you can revoke it under Access &amp; removal.</p><p>After approval, your assistant must confirm that it connected. If no confirmation appears, return to the tablet portal to check the connection attempt.</p><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{account.csrf}"><label>Tablet <select name="device">{options}</select></label><button name="decision" value="approve">Allow tablet access</button><button name="decision" value="deny">Cancel</button></form>', form_redirect=params['redirect_uri'])
         return True
 
 

@@ -152,6 +152,7 @@ class ClientMetadataTest(unittest.TestCase):
 
     def metadata(self, **changes):
         return json.dumps({'client_id': oauth.OPENAI_CLIENT, 'redirect_uris': [oauth.OPENAI_CALLBACK],
+            'token_endpoint_auth_method': 'private_key_jwt',
             'token_endpoint_auth_methods_supported': ['none', 'private_key_jwt'], **changes}).encode()
 
     def test_pinned_metadata_is_verified_and_cached(self):

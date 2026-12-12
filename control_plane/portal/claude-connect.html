@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect Claude / Duet · Wonderframed</title>
+  <style>
+    :root { color-scheme: light; font: 17px/1.5 system-ui, sans-serif; color: #202c26; background: #f7f6ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 36rem; margin: auto; padding: clamp(1rem, 5vw, 2.5rem); }
+    h1 { font-size: clamp(1.8rem, 6vw, 2.7rem); letter-spacing: -.04em; }
+    h1, h2, p { margin: 0; }
+    h2 { font-size: 1.15rem; }
+    header { display: grid; gap: .6rem; margin-top: 1.25rem; }
+    section { display: grid; gap: .75rem; margin-top: 1.2rem; padding: 1rem; border: 1px solid #d8ded3; border-radius: .75rem; background: white; }
+    .actions { display: flex; flex-wrap: wrap; gap: .55rem; }
+    a { color: #21543f; text-underline-offset: .15em; }
+    button, .button { display: inline-block; min-height: 2.75rem; border-radius: .45rem; padding: .5rem .75rem; font: inherit; border: 1px solid #21543f; background: #21543f; color: white; text-decoration: none; cursor: pointer; }
+    [hidden] { display: none !important; }
+    textarea, input { width: 100%; border: 1px solid #8a9c91; border-radius: .45rem; padding: .6rem; font: inherit; }
+    textarea { margin-top: .45rem; overflow-wrap: anywhere; }
+    input { display: block; max-width: 12ch; margin: .4rem 0 .75rem; letter-spacing: .12em; }
+    .notice { padding: .65rem .85rem; background: #fff0e7; color: #692a16; }
+  </style>
+<link rel="icon" type="image/png" sizes="32x32" href="/icons/portal-32.png">
+<link rel="icon" href="/icons/favicon.ico" sizes="any">
+<link rel="apple-touch-icon" sizes="180x180" href="/icons/portal-180.png">
+<link rel="manifest" href="/site.webmanifest">
+<meta name="apple-mobile-web-app-title" content="Wonderframed">
+<meta name="theme-color" content="#21182f">
+</head>
+<body><main>
+<a href="/portal">Back to my tablets</a>
+<header><h1>Connect Claude / Duet</h1><p>Connect Claude to <strong>$device</strong>.</p></header>
+<section><h2>Direct connection pilot</h2>
+<p>No connector-directory listing or Anthropic approval is needed. Wonderframed’s Claude connection is ready for a real-account test; Duet compatibility has not yet been verified.</p></section>
+<section><h2>1. Add Wonderframed in Claude</h2>
+<p>In the Claude account you use for Duet, open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Customize → Connectors</a>, choose Add, then Add custom connector. Name it Wonderframed and enter:</p>
+<p><code>$mcp_url</code></p>
+<p>Use OAuth and Claude’s OAuth client (CIMD), if asked. Leave client ID, client secret, and API key fields empty. Do not select automatic registration (DCR).</p></section>
+<section><h2>2. Approve your tablet</h2>
+<p>Choose Connect, sign in with the same Google account you used here, select <strong>$device</strong>, and approve full tablet management access. Your pairing and saved content stay in place. Access lasts 30 days; reconnect when it expires. You can revoke access under Access &amp; removal.</p></section>
+<section><h2>3. Check Claude, then Duet</h2>
+<p>Ask Claude: “Use Wonderframed to check my tablet’s name, ID, online status, and current display. Don’t change anything.” Confirm the tablet is correct. Then <a href="https://claude.ai/duet" target="_blank" rel="noopener noreferrer">open Duet</a> with the same account and ask the same question.</p>
+<p>Duet requires an eligible paid Claude plan. A successful sign-in alone does not verify the connection; wait for a tablet tool result before requesting a new screen.</p>
+<p>If the connector or tools are missing, see the <a href="https://vibedash-phi.vercel.app/claude-connection.md">connection and troubleshooting guide</a>. Never paste credentials into chat.</p></section>
+</main></body></html>

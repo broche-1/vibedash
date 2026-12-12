@@ -12,9 +12,13 @@ Connection is separate from dashboard creation, publishing, and optional tile PI
 
 ChatGPT and Dots use the [Wonderframed MCP plugin connection](https://vibedash-phi.vercel.app/chatgpt-connection.md), rather than a raw REST credential in a conversation. The supported OpenAI CIMD client is verified from its public metadata; customers do not manually register a client. Existing registered-client flows, including Muse, remain available.
 
+## Claude and Duet: direct custom connector
+
+Claude/Duet can use the [Wonderframed direct custom connector](https://vibedash-phi.vercel.app/claude-connection.md), without waiting for an Anthropic directory listing. Add the registry `/mcp` URL in Claude with OAuth/CIMD, approve the intended tablet, then verify reads in Claude and Duet on the same account. Server support is implemented; real-account compatibility remains unverified. No client secret, manual client registration, legacy setup code, or raw credential in chat is needed. Grants expire after 30 days and require reconnection.
+
 ## OAuth authorization code with S256 PKCE
 
-The registry implements OAuth authorization code for explicitly registered public clients using S256 PKCE. Client registration is an operator step, not dynamic registration. An assistant provider must supply its actual client ID and exact HTTPS callback URL to the Wonderframed operator. Do not invent a client ID or callback. Check discovery on the deployed registry before claiming a capability is enabled. A pilot Muse connection to Tab A8 completed and returned the expected device name and ID; other client configurations still need their own verification.
+The registry implements OAuth authorization code for explicitly registered public clients using S256 PKCE. For providers other than the pinned ChatGPT and hosted Claude CIMD clients, client registration is an operator step, not dynamic registration. An assistant provider must supply its actual client ID and exact HTTPS callback URL to the Wonderframed operator. Do not invent a client ID or callback. Check discovery on the deployed registry before claiming a capability is enabled. A pilot Muse connection to Tab A8 completed and returned the expected device name and ID; other client configurations still need their own verification.
 
 Use the **registry origin from the household's setup link**, not the public documentation host. Current household registry origin: `https://vibedash-registry.onrender.com`. Verify this matches the setup link; do not send a credential to an unrelated host or follow cross-host redirects with credentials.
 
