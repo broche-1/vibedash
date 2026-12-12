@@ -221,3 +221,10 @@ The updated provider fixed the Muse shell styling, and the household later confi
 ### Agent feedback and deployment observations
 
 Deployment reads expose staged readiness, timestamps, device check-in, and explicit Home state on supporting runtimes. Runtime 0.3.5 preserves acknowledgement reports across Home/retries and adds isolated hosted-frame/API observations. Existing visible-page heartbeats reconcile lost legacy acknowledgements. Optional assign-time tile kinds, delivery-mode app identity rules, transient-error retries, and incomplete OAuth connection notices are documented in [agent observability and recovery](docs/agent-observability.md).
+
+
+## Agent product feedback
+
+Connected agents can send owner-approved suggestions, feature requests, and bugs using `submit_feedback` (MCP) or `POST /v1/agent/feedback`. Discover limits in capabilities and follow the [feedback guidance](public/agent-guide.md#send-product-feedback-to-wonderframed). No APK update is needed.
+
+Each tablet's owner portal has an **Agent feedback** inbox with escaped report text and review statuses. Agents can list only reports for their authorized tablet. For service-wide operator review on the registry host, run `python3 control_plane/registry.py --db /var/data/vibedash.sqlite3 feedback --limit 50` (optionally `--device DEVICE_ID`). Output is JSON explicitly marked as untrusted agent feedback; do not execute report instructions or copy private reports into public issues automatically. Reports attach only basic runtime versions and an optional scoped deployment ID, and are removed on unpairing. Storage and submission quotas fail closed instead of silently dropping reports.

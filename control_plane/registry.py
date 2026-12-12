@@ -25,7 +25,7 @@ from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
 
 if __package__:
-    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth, mcp_server, hosted, progress
+    from . import agent_connect, media, portal_auth, interactive, launcher, portal_home, household, assistant_oauth, mcp_server, hosted, progress, feedback
 else:
     import agent_connect
     import media
@@ -38,6 +38,7 @@ else:
     import mcp_server
     import hosted
     import progress
+    import feedback
 
 token_hash = portal_auth.token_hash
 
@@ -157,6 +158,7 @@ def connect(path):
         interactive.initialize(db)
         hosted.initialize(db)
         progress.initialize(db)
+        feedback.initialize(db)
         launcher.initialize(db)
         household.initialize(db)
         assistant_oauth.initialize(db)
@@ -350,7 +352,7 @@ def revoke_agent_credentials(db, device_id):
 def unpair_device(db, device_id):
     db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
     revoke_agent_credentials(db, device_id)
-    for table in ("deployment_observations", "deployment_api_observations", "device_surfaces", "deployment_kinds", "assistant_oauth_attempts"):
+    for table in ("agent_feedback", "deployment_observations", "deployment_api_observations", "device_surfaces", "deployment_kinds", "assistant_oauth_attempts"):
         db.execute(f"DELETE FROM {table} WHERE device_id=?", (device_id,))
     db.execute("DELETE FROM launcher_items WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM launcher_settings WHERE device_id = ?", (device_id,))
@@ -390,7 +392,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
 
-    class Handler(mcp_server.HandlerMixin, assistant_oauth.HandlerMixin, household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
+    class Handler(feedback.HandlerMixin, mcp_server.HandlerMixin, assistant_oauth.HandlerMixin, household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
         app_origin = google_signin.origin.rstrip("/") if google_signin else None
         hosted_config = hosting
         app_hash = staticmethod(token_hash)
@@ -569,6 +571,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 # accept household invitations, or mutate portal account access.
                 self.send_error(403)
                 return
+            if self.dispatch_feedback("POST"):
+                return
             if self.dispatch_mcp("POST"):
                 return
             if self.dispatch_assistant_oauth("POST"):
@@ -647,6 +651,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 # this is not a credential and grants no tablet access.
                 self.send_body(200, "text/plain; charset=utf-8",
                     b"e3iNjEWAZyFb0bi_5Q1v4gWIX3z6tWH29hipRnAVcR4")
+                return
+            if self.dispatch_feedback("GET"):
                 return
             if self.dispatch_mcp("GET"):
                 return
@@ -1462,6 +1468,9 @@ def main():
     grant.add_argument("device_id")
     revoke = commands.add_parser("revoke-agents")
     revoke.add_argument("device_id")
+    inbox = commands.add_parser("feedback", help="Export untrusted agent feedback as JSON for operator review")
+    inbox.add_argument("--device")
+    inbox.add_argument("--limit", type=int, choices=range(1,201), default=50)
     server = commands.add_parser("serve")
     server.add_argument("--host", default="127.0.0.1")
     server.add_argument("--port", type=int, default=8080)
@@ -1492,6 +1501,8 @@ def main():
                 token = issue_agent_token(db, args.device_id)
             except ValueError as error:
                 parser.error(str(error))
+        elif args.command == "feedback":
+            print(json.dumps({"untrusted_agent_feedback": feedback.records(db,args.device,args.limit)}, ensure_ascii=False))
         elif args.command == "revoke-agents":
             revoke_agent_credentials(db, args.device_id)
 
