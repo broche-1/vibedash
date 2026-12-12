@@ -2,12 +2,28 @@
 
 This direct custom connector does not require an Anthropic directory listing or review. Wonderframed implements the hosted Claude OAuth client; a real Claude/Duet account test is still pending. Duet shares connections with the same Claude account, according to Anthropic. No APK update or tablet re-pairing is needed.
 
-## Connect
+## Start from the tablet
+
+Scan the QR code on the tablet with your phone. Sign in to Wonderframed, pair and name the tablet, then choose **Claude / Duet**. Copy the setup message and send it to your usual Claude or Duet conversation. The message includes your tablet name and the correct registry MCP URL, without credentials.
+
+Your agent should read this guide, handle the steps its available tools support, and guide you only through actions it cannot perform. It must not claim that a connector is installed or working without an actual tool result. You initiate the connection and complete sign-in and consent yourself; do not share credentials in chat. If your agent cannot add a custom connector, use the manual steps below.
+
+## Instructions for the connecting agent
+
+- If Wonderframed tools are already available, check the connection before asking the owner to install anything again.
+- Use the exact registry MCP URL in the owner's setup message. Otherwise use the default below. Never use the public documentation website as the MCP server.
+- Help with connector setup only through your available supported tools. Do not assume that you can configure your own connectors. If you cannot, give the owner the next necessary manual step and wait for them to finish.
+- Leave sign-in and explicit approval of full tablet access to the owner. Never generate, request, or retain raw credentials in chat, memory, files, or code. Do not use the legacy setup-code flow.
+- After authorization, call `get_tablet` and `get_capabilities`. Report the actual tablet name, ID, online status, and current display. If the name differs from the owner's setup message, stop and ask them to confirm the intended tablet.
+- Connection setup does not authorize publishing, settings changes, or replacement of the current screen. Once actual tool calls verify the connection, ask what the owner would like on the tablet. When they request content, follow the agent guide, show a preview, and obtain approval before assignment.
+- If the tools are missing in Duet, have the owner check the connector in Claude using the same account. Treat Claude and Duet tool-call verification separately; success in one does not prove the other.
+
+## Manual connector setup
 
 1. In the Claude account you will use for Duet, open **Customize → Connectors → Add → Add custom connector**. On a managed Team account, an organization owner may need to add the connector first.
 2. Name it **Wonderframed**. Enter `https://vibedash-registry.onrender.com/mcp` as the remote MCP server URL. Use your household registry's `/mcp` URL if it differs; the documentation website is not the MCP server.
 3. Use **OAuth**, with **Claude's OAuth client (CIMD)** if the form asks. Leave client ID, client secret, and API key fields empty. Do not choose DCR. No operator registration or credential in chat is needed.
-4. Choose **Connect**. Sign into Wonderframed with the Google account that owns the tablet, select the intended tablet, and explicitly approve full tablet management access. Existing pairing, content, and other assistants remain in place.
+4. Choose **Connect**. Sign into Wonderframed with the account that owns the tablet, select the intended tablet, and explicitly approve full tablet management access. Existing pairing, content, and other assistants remain in place.
 5. Ask Claude: “Use Wonderframed to check the connected tablet's name, ID, online status, and current display. Don't change anything.” Confirm the result names the correct tablet.
 6. Open Duet using the same Claude account and ask the same question. Duet requires an eligible paid Claude plan. Verify an actual tool result in both surfaces before claiming compatibility.
 

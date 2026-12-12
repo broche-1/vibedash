@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Connect Claude / Duet · Wonderframed</title>
+  <script src="/portal/pair.js" defer></script>
   <style>
     :root { color-scheme: light; font: 17px/1.5 system-ui, sans-serif; color: #202c26; background: #f7f6ef; }
     * { box-sizing: border-box; }
@@ -33,16 +34,36 @@
 <body><main>
 <a href="/portal">Back to my tablets</a>
 <header><h1>Connect Claude / Duet</h1><p>Connect Claude to <strong>$device</strong>.</p></header>
-<section><h2>Direct connection pilot</h2>
-<p>No connector-directory listing or Anthropic approval is needed. Wonderframed’s Claude connection is ready for a real-account test; Duet compatibility has not yet been verified.</p></section>
-<section><h2>1. Add Wonderframed in Claude</h2>
+<section aria-labelledby="handoff-heading">
+<h2 id="handoff-heading">1. Continue with your agent</h2>
+<p>Copy this message into your usual Claude or Duet conversation. Your agent will handle the steps its tools support and guide you through anything that needs your action.</p>
+<div class="actions">
+<button type="button" id="copy-setup">Copy setup message</button>
+<a class="button" href="https://claude.ai/duet" target="_blank" rel="noopener noreferrer">Open Duet</a>
+<a href="https://claude.ai/" target="_blank" rel="noopener noreferrer">Open Claude</a>
+</div>
+<p id="share-feedback" aria-live="polite"></p>
+<details>
+<summary>Show setup message</summary>
+<textarea id="setup-message" aria-label="Setup message" readonly rows="9">Help me connect my Wonderframed tablet, named “$device”. It is already paired; do not pair it again.
+Read https://vibedash-phi.vercel.app/claude-connection.md and handle every setup step your available tools support. The remote MCP server URL is $mcp_url. Guide me only through steps requiring my action or consent. If you cannot add the connector yourself, give me the next necessary step rather than claiming it is installed. Do not invent a client ID or callback, and never ask me to paste credentials into chat.
+Let me sign in and explicitly approve tablet access myself. After connecting, call get_tablet and get_capabilities. Confirm the tablet name, ID, online status, and current display from actual tool results. If the tablet name does not match, stop and ask me to confirm the intended tablet. Do not publish content, change settings, or replace the screen during setup. Once the connection is verified, ask what I would like on the tablet.</textarea>
+</details>
+</section>
+<section><h2>2. Approve access when asked</h2>
+<p>Your agent may need you to add the connection in Claude. Sign in to Wonderframed with the same account you used here, select <strong>$device</strong>, and approve full tablet management access yourself.</p>
+<p>Your pairing and saved content stay in place. Access lasts 30 days; reconnect when it expires. You can revoke access under Access &amp; removal.</p></section>
+<section><h2>3. Let your agent check the connection</h2>
+<p>Wait for your agent to report the tablet’s name and current display from a tool result. A successful sign-in alone does not verify the connection. Your agent should ask what you want on the tablet before changing anything.</p>
+<p>Use the same Claude account for Claude and Duet. Duet requires an eligible paid plan. Duet compatibility has not yet been verified with a real account.</p></section>
+<section>
+<details>
+<summary>Manual setup if your agent needs help</summary>
 <p>In the Claude account you use for Duet, open <a href="https://claude.ai/customize/connectors" target="_blank" rel="noopener noreferrer">Customize → Connectors</a>, choose Add, then Add custom connector. Name it Wonderframed and enter:</p>
 <p><code>$mcp_url</code></p>
-<p>Use OAuth and Claude’s OAuth client (CIMD), if asked. Leave client ID, client secret, and API key fields empty. Do not select automatic registration (DCR).</p></section>
-<section><h2>2. Approve your tablet</h2>
-<p>Choose Connect, sign in with the same Google account you used here, select <strong>$device</strong>, and approve full tablet management access. Your pairing and saved content stay in place. Access lasts 30 days; reconnect when it expires. You can revoke access under Access &amp; removal.</p></section>
-<section><h2>3. Check Claude, then Duet</h2>
-<p>Ask Claude: “Use Wonderframed to check my tablet’s name, ID, online status, and current display. Don’t change anything.” Confirm the tablet is correct. Then <a href="https://claude.ai/duet" target="_blank" rel="noopener noreferrer">open Duet</a> with the same account and ask the same question.</p>
-<p>Duet requires an eligible paid Claude plan. A successful sign-in alone does not verify the connection; wait for a tablet tool result before requesting a new screen.</p>
-<p>If the connector or tools are missing, see the <a href="https://vibedash-phi.vercel.app/claude-connection.md">connection and troubleshooting guide</a>. Never paste credentials into chat.</p></section>
+<p>Use OAuth and Claude’s OAuth client (CIMD), if asked. Leave client ID, client secret, and API key fields empty. Do not select automatic registration (DCR).</p>
+<p>Choose Connect, sign in to Wonderframed with the same account you used here, select <strong>$device</strong>, and approve access. Return to your agent and ask it to check the connection.</p>
+<p>No connector-directory listing or Anthropic approval is needed. See the <a href="https://vibedash-phi.vercel.app/claude-connection.md">connection and troubleshooting guide</a> if the form offers different options. Never paste credentials into chat.</p>
+</details>
+</section>
 </main></body></html>
