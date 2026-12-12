@@ -803,6 +803,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 connection = agent_connect.find(db, identifier, int(time.time()))
                 if connection is None:
                     status, payload = 404, {"error": "Setup link expired. Ask for a new link in Wonderframed."}
+                elif connection.provider == "claude":
+                    status, payload = 409, {"error": "Use the Claude OAuth MCP connector, not this legacy setup link.",
+                        "guide": "https://vibedash-phi.vercel.app/claude-connection.md"}
                 elif start:
                     try:
                         code = agent_connect.request(db, connection, identifier, token_hash(token))
@@ -1185,6 +1188,12 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             launch_link = self.assistant_launch(connection.provider)
             if connected:
                 self.starter_page(connection.device_name, f"{name} is connected", connection.provider)
+                return
+            if connection.provider == "claude":
+                template = Template((portal_files / "claude-connect.html").read_text(encoding="utf-8"))
+                self.send_body(status, "text/html; charset=utf-8", template.substitute(
+                    device=escape(connection.device_name),
+                    mcp_url=escape(self.app_origin + "/mcp", quote=True)).encode())
                 return
             if connection.provider == "dots":
                 listing = agent_connect.public_chatgpt_plugin_url()

@@ -12,6 +12,7 @@ PROVIDERS = {
     "muse": ("Muse", "Open your Muse conversation.", "https://applink.muse.ai/"),
     "instinct": ("Instinct", "Open your existing text or WhatsApp conversation with Instinct.", None),
     "dots": ("Dots", "Open your dot in the ChatGPT app.", None),
+    "claude": ("Claude / Duet", "Add Wonderframed in your Claude account, then use it in Duet.", "https://claude.ai/duet"),
     "grok": ("Grok Bot", "Open your Grok Bot conversation.", None),
     "other": ("Another assistant", "Open your usual conversation with your assistant.", None),
 }
@@ -78,6 +79,8 @@ def pending_id(db, device_id, now):
 
 
 def request(db, connection, identifier, digest):
+    if connection.provider == "claude":
+        raise ValueError("Connect Claude through the Wonderframed OAuth MCP connector, not a setup code.")
     if connection.credential_hash and not hmac.compare_digest(connection.credential_hash, digest):
         raise ValueError("Another assistant already started this link. Ask for a fresh setup link.")
     if connection.approved and not credential_active(db, connection):
