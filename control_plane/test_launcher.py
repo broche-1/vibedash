@@ -131,3 +131,35 @@ class LauncherTests(unittest.TestCase):
         body=self.http('GET','/portal',cookie=cookie)[2]
         self.assertIn(b'older version is an assistant share page',body)
         self.assertNotIn(b'action="/portal/rollback"',body)
+
+    def test_switch_is_scoped_expiring_and_acknowledged(self):
+        self.configure()
+        tile = self.change('enable')[1]['items'][0]['id']
+        self.assertEqual(self.change('switch', target=tile)[0], 400)
+        runtime = json.dumps(dict(android_sdk=30, webview_version='161', managed_apps_v1=True,
+                                  launcher_v1=True, remote_switch_v1=True))
+        self.http('GET', '/v1/device/assignment', f'Bearer {self.tablet}', extra=f'X-VibeDash-Runtime: {runtime}\r\n')
+        self.assertEqual(self.change('switch', target='f'*32)[0], 400)
+        self.change('edit', item_id=tile, hidden=True)
+        self.assertEqual(self.change('switch', target=tile)[0], 400)
+        self.change('set_pin', pin='123456', pin_confirm='123456')
+        self.change('edit', item_id=tile, hidden=False, requires_pin=True)
+        command = self.change('switch', target=tile)[1]['switch']
+        self.assertEqual(command['status'], 'pending')
+        self.assertNotIn('switch', self.request('GET', '/v1/agent/launcher', self.other_agent)[1])
+        def fetch():
+            return self.request('GET', '/v1/device/launcher', self.tablet)[1]
+        self.assertTrue(fetch()['items'][0]['requires_pin'])
+        self.assertEqual(fetch()['switch']['target'], tile)
+        self.http('GET', '/v1/device/assignment', f'Bearer {self.tablet}', displayed='none',
+                  extra='X-Wonderframed-Switch: '+command['id']+'\r\n')
+        self.assertNotIn('switch', fetch())
+        self.assertEqual(self.request('GET', '/v1/agent/launcher', self.agent)[1]['switch']['status'], 'received')
+        self.change('switch', target='home')
+        self.assertEqual(fetch()['switch']['target'], 'home')
+        with closing(registry.connect(self.db)) as db, db:
+            db.execute('UPDATE launcher_commands SET expires=0')
+        self.assertNotIn('switch', fetch())
+        self.change('switch', target=tile)
+        self.change('edit', item_id=tile, hidden=True)
+        self.assertNotIn('switch', fetch())

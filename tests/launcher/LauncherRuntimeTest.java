@@ -30,7 +30,11 @@ public class LauncherRuntimeTest extends InstrumentationTestCase {
   void click(String label,boolean dialog) throws Exception {
     AtomicReference<View> hit=new AtomicReference<>();
     getInstrumentation().runOnMainSync(()->{try{View r=dialog?dialogRoot():root();if(r!=null)hit.set(find(r,label));}catch(Exception e){throw new RuntimeException(e);}});
-    assertNotNull("Button "+label,hit.get());getInstrumentation().runOnMainSync(()->hit.get().performClick());
+    assertNotNull("Button "+label,hit.get());getInstrumentation().runOnMainSync(()->{
+      View target=hit.get();
+      while(!target.isClickable() && target.getParent() instanceof View)target=(View)target.getParent();
+      target.performClick();
+    });
   }
   void launch() throws Exception {
     Intent i=new Intent(getInstrumentation().getTargetContext(),Class.forName("com.vibedash.runtime.MainActivity"));i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);

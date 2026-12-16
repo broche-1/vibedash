@@ -5,6 +5,9 @@ import android.app.AlertDialog
 import android.content.Context
 import android.graphics.Color
 import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.drawable.GradientDrawable
+import android.view.View
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
 import android.security.keystore.KeyGenParameterSpec
@@ -61,6 +64,8 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
         check(prefs.edit().putBoolean("$key:enabled", value.getBoolean("enabled"))
             .putString(key, Base64.getEncoder().encodeToString(cipher.iv + bytes)).commit())
         manifest = value
+        previews.keys.retainAll(items.filter { !it.getBoolean("hidden") && !it.getBoolean("requires_pin") }
+            .map { it.getString("deployment_id") }.toSet())
     }
     // A missing/corrupt encrypted cache must never fall back to opening the old protected page.
     val requiresHome get() = enabled || prefs.getBoolean("$key:enabled", false)
@@ -80,57 +85,119 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
     }.getOrNull()
     fun clear() {
         dismiss()
-        prefs.edit().remove(key).remove("$key:enabled").remove("$key:failures").remove("$key:until").commit()
+        previews.clear()
+        prefs.edit().remove("$key:received").remove(key).remove("$key:enabled").remove("$key:failures").remove("$key:until").commit()
         KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
         manifest = null
     }
     fun dismiss() { dialog?.dismiss(); dialog = null }
-    fun home(open: (JSONObject) -> Unit): android.view.View = ScrollView(activity).apply {
+    fun consume(command: JSONObject?, elapsed: Long): String? {
+        if (command == null || elapsed >= command.optLong("seconds_left") * 1000L) return null
+        val id = command.getString("id")
+        if (prefs.getString("$key:received", null) == id) return null
+        if (!prefs.edit().putString("$key:received", id).commit()) return null
+        return command.getString("target")
+    }
+
+    fun select(item: JSONObject, open: (JSONObject) -> Unit) {
+        if (item.getBoolean("requires_pin")) unlock(item, open) else open(item)
+    }
+
+    // At most 32 small, process-local previews. Never photograph the window or PIN overlay.
+    private val previews = mutableMapOf<String, Bitmap>()
+    fun capture(tile: String, release: String?, view: View) {
+        if (release == null || view.width <= 0 || view.height <= 0 ||
+            items.none { it.getString("id") == tile && it.getString("deployment_id") == release &&
+                !it.getBoolean("hidden") && !it.getBoolean("requires_pin") }) return
+        runCatching {
+            val bitmap = Bitmap.createBitmap(288, 162, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bitmap)
+            val scale = maxOf(288f / view.width, 162f / view.height)
+            canvas.translate((288 - view.width * scale)/2, (162 - view.height * scale)/2)
+            canvas.scale(scale, scale)
+            val video = (view as? ArtworkView)?.getChildAt(0) as? android.view.TextureView
+            if (video != null) {
+                if (video.getBitmap(bitmap) == null) return
+            } else view.draw(canvas)
+            previews[release] = bitmap
+        }
+    }
+
+    private fun panel(start: Int, end: Int) =
+        GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(start, end)).apply {
+            cornerRadius = dp(16).toFloat()
+        }
+
+    fun home(open: (JSONObject) -> Unit): View = ScrollView(activity).apply {
         setBackgroundColor(Color.rgb(245,246,237))
+        alpha = 0f
+        animate().alpha(1f).setDuration(160).start()
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(32,24,32,24)
+            setPadding(dp(24),dp(24),dp(24),dp(32))
             val device = DeviceRegistry.fromConfiguration(activity)
             addView(LinearLayout(activity).apply {
-                gravity = Gravity.TOP
-                addView(LinearLayout(activity).apply {
-                    orientation = LinearLayout.VERTICAL
-                    addView(TextView(activity).apply { text = "Make yourself at home"; textSize = 30f; setTextColor(Color.rgb(25,47,41)); isAccessibilityHeading = true })
-                    addView(TextView(activity).apply { text = "Choose something to play, explore, or enjoy."; textSize = 18f; setTextColor(Color.DKGRAY) })
+                gravity = Gravity.CENTER_VERTICAL
+                addView(TextView(activity).apply {
+                    text = "Wonderframed"; textSize = 26f
+                    setTextColor(Color.rgb(25,47,41)); isAccessibilityHeading = true
                 }, LinearLayout.LayoutParams(0,-2,1f))
-                if (device != null) {
-                    val size = dp(104)
-                    addView(LinearLayout(activity).apply {
-                        orientation = LinearLayout.VERTICAL; gravity = Gravity.CENTER_HORIZONTAL
-                        addView(ImageView(activity).apply {
-                            setImageBitmap(portalCode(device.portalLink(),size))
-                            contentDescription = "Scan to open the portal on your phone. Tap to enlarge QR code."
-                            isFocusable = true
-                            setOnClickListener { showPortalCode(device.portalLink()) }
-                        }, LinearLayout.LayoutParams(size,size))
-                        addView(TextView(activity).apply {
-                            text = "Scan for portal"; textSize = 12f; gravity = Gravity.CENTER
-                            setTextColor(Color.rgb(25,47,41))
-                        })
-                    }, LinearLayout.LayoutParams(-2,-2).apply { marginStart = dp(20) })
-                }
+                if (device != null) addView(Button(activity).apply {
+                    text = "Portal QR"; isAllCaps = false
+                    setOnClickListener { showPortalCode(device.portalLink()) }
+                })
             })
             val visible = items.filter { !it.getBoolean("hidden") }
             if (visible.isEmpty()) addView(TextView(activity).apply { text = "Ask your agent to add an experience to Home."; textSize = 20f; setTextColor(Color.DKGRAY) })
-            visible.forEach { item ->
-                val url = DeviceRegistry.parseAppUrl(item.getString("url"))!!
-                val app = device?.appReleaseId(url)
-                val media = device?.mediaFileName(url)
-                val cached = (app != null && activity.filesDir.resolve("apps/$key/$app.json").isFile) ||
-                    (media != null && activity.cacheDir.resolve("media/$key/$media").isFile)
-                addView(Button(activity).apply {
-                    text = item.getString("title") + (if (item.getBoolean("requires_pin")) "  ·  Tablet PIN" else "") +
-                        "\n" + item.getString("kind").replaceFirstChar { it.uppercase() } + "  ·  " + (if (cached) "Saved on this tablet" else "Needs internet to open")
-                    textSize = 22f; isAllCaps = false; gravity = Gravity.START or Gravity.CENTER_VERTICAL
-                    minHeight = 112
-                    setPadding(24,16,24,16)
-                    setOnClickListener { if (item.getBoolean("requires_pin")) unlock(item,open) else open(item) }
-                }, LinearLayout.LayoutParams(-1,-2).apply { topMargin = 20 })
+            val width = resources.configuration.screenWidthDp
+            val columns = minOf(visible.size.coerceAtLeast(1), (width / 230).coerceIn(1,4))
+            val height = dp(((width - 48) / columns - 20).coerceIn(120, 520) * 9 / 16)
+            visible.chunked(columns).forEach { group ->
+                val row = LinearLayout(activity).apply { weightSum = columns.toFloat() }
+                addView(row, LinearLayout.LayoutParams(-1,-2).apply { topMargin = dp(20) })
+                group.forEach { item ->
+                    val url = DeviceRegistry.parseAppUrl(item.getString("url"))!!
+                    val app = device?.appReleaseId(url)
+                    val media = device?.mediaFileName(url)
+                    val cached = (app != null && activity.filesDir.resolve("apps/$key/$app.json").isFile) ||
+                        (media != null && activity.cacheDir.resolve("media/$key/$media").isFile)
+                    val locked = item.getBoolean("requires_pin")
+                    val title = item.getString("title")
+                    val colors = when (item.getString("kind")) {
+                        "game" -> 0xff6342a0.toInt() to 0xffbc6490.toInt()
+                        "art" -> 0xff994a36.toInt() to 0xffdf9456.toInt()
+                        else -> 0xff153e43.toInt() to 0xff468971.toInt()
+                    }
+                    row.addView(LinearLayout(activity).apply {
+                        orientation = LinearLayout.VERTICAL
+                        isFocusable = true
+                        val ripple = android.util.TypedValue()
+                        context.theme.resolveAttribute(android.R.attr.selectableItemBackground, ripple, true)
+                        foreground = context.getDrawable(ripple.resourceId)
+                        addView(FrameLayout(activity).apply {
+                            background = panel(colors.first, colors.second)
+                            clipToOutline = true
+                            val preview = if (locked) null else previews[item.getString("deployment_id")]
+                            if (preview != null) addView(ImageView(activity).apply {
+                                setImageBitmap(preview); scaleType = ImageView.ScaleType.CENTER_CROP
+                            }, FrameLayout.LayoutParams(-1,-1))
+                            else addView(TextView(activity).apply {
+                                text = if (locked) "🔒" else title.substring(0, title.offsetByCodePoints(0, 1)).uppercase()
+                                gravity = Gravity.CENTER; textSize = 40f; setTextColor(Color.WHITE)
+                            }, FrameLayout.LayoutParams(-1,-1))
+                        }, LinearLayout.LayoutParams(-1,height))
+                        addView(TextView(activity).apply {
+                            text = title; textSize = 19f; maxLines = 2
+                            ellipsize = android.text.TextUtils.TruncateAt.END
+                            setTextColor(Color.rgb(25,47,41)); setPadding(0,dp(8),0,0)
+                        })
+                        addView(TextView(activity).apply {
+                            text = (if (locked) "Tablet PIN · " else "") + if (cached) "Saved offline" else "Needs internet"
+                            textSize = 13f; setTextColor(Color.DKGRAY)
+                        })
+                        setOnClickListener { select(item,open) }
+                    }, LinearLayout.LayoutParams(0,-2,1f).apply { marginStart = dp(10); marginEnd = dp(10) })
+                }
             }
         })
     }

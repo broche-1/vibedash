@@ -5,6 +5,7 @@ from html import escape
 import json
 import re
 import secrets
+import time
 from urllib.parse import parse_qs, urlencode, urlsplit
 
 MAX_ITEMS = 32
@@ -14,6 +15,10 @@ KINDS = ('game', 'dashboard', 'art', 'other')
 
 def initialize(db):
     db.executescript('''
+        CREATE TABLE IF NOT EXISTS launcher_commands (
+            device_id TEXT PRIMARY KEY, command_id TEXT NOT NULL,
+            revision INTEGER NOT NULL, target TEXT NOT NULL, expires INTEGER NOT NULL,
+            received INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS launcher_settings (
             device_id TEXT PRIMARY KEY, enabled INTEGER NOT NULL DEFAULT 0,
             revision INTEGER NOT NULL DEFAULT 0, pin_revision INTEGER NOT NULL DEFAULT 0,
@@ -36,6 +41,21 @@ def bump(db, device_id):
     db.execute('INSERT INTO launcher_settings(device_id,revision) VALUES (?,1) ON CONFLICT(device_id) DO UPDATE SET revision=revision+1', (device_id,))
 
 
+def switch(db, device_id, data):
+    record = db.execute('SELECT runtime FROM device_runtimes WHERE device_id=?', (device_id,)).fetchone()
+    if not record or not json.loads(record[0]).get('remote_switch_v1'):
+        raise ValueError('Update and open Wonderframed 0.3.6 or newer on this tablet.')
+    if not settings(db, device_id)[0]:
+        raise ValueError('Enable Home first.')
+    target = data.get('target')
+    if target != 'home' and (not isinstance(target, str) or not db.execute(
+            'SELECT 1 FROM launcher_items WHERE device_id=? AND id=? AND hidden=0',
+            (device_id, target)).fetchone()):
+        raise ValueError('Choose a visible tile on this tablet or home.')
+    db.execute('INSERT OR REPLACE INTO launcher_commands VALUES (?,?,?,?,?,0)',
+               (device_id, secrets.token_hex(16), data['revision'], target, int(time.time()) + 60))
+
+
 def manifest(db, device_id, private=False):
     enabled, revision, pin_revision, salt, digest = settings(db, device_id)
     rows = db.execute('''SELECT i.id,i.deployment_id,i.title,i.kind,i.position,i.hidden,i.requires_pin,d.url
@@ -52,6 +72,15 @@ def manifest(db, device_id, private=False):
         item['hosted'] = bool(hosted.identify(db,device_id,item['url']))
         item['readiness'] = progress.describe(db,device_id,item['deployment_id'])
         item['hidden'], item['requires_pin'] = bool(item['hidden']), bool(item['requires_pin'])
+    if not private:
+        result['switch_ttl_seconds'] = 60
+    command = db.execute('SELECT command_id, revision, target, expires, received FROM launcher_commands WHERE device_id=?',
+                         (device_id,)).fetchone()
+    if command and enabled and command[1] == revision:
+        remaining = command[3] - int(time.time())
+        status = 'received' if command[4] else 'pending' if remaining > 0 else 'expired'
+        if not private or status == 'pending':
+            result['switch'] = dict(id=command[0], target=command[2], status=status, seconds_left=max(0, remaining))
     if private:
         result['pin_verifier'] = {'salt': salt, 'digest': digest, 'iterations': PIN_ITERATIONS} if digest else None
     return result
@@ -161,7 +190,9 @@ class HandlerMixin:
                 try:
                     check_revision(db, device_id, data.get('revision'))
                     action = data.get('action', 'add')
-                    if action == 'enable':
+                    if action == 'switch':
+                        switch(db, device_id, data)
+                    elif action == 'enable':
                         self.launcher_enable(db, device_id)
                     elif action == 'set_pin':
                         set_pin(db,device_id,data.get('pin'),data.get('pin_confirm'))
