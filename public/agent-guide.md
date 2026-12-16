@@ -37,6 +37,10 @@ Check the same `switch.id` for `received`, then verify a fresh online `health.di
 
 Managed apps and media can reopen offline after a successful download. Home labels locally cached content; hosted pages need internet. Home disposes the active experience, so game authors must save progress at meaningful steps and restore it on opening. Do not promise that an animation or unsaved game resumes at the exact frame. Keep native Home available; do not replace it with an in-page launcher or expose PIN material to JavaScript.
 
+## Rename a tablet
+
+On an explicit rename request, read `GET /v1/agent/device` (or `get_tablet`) and match the tablet by name and ID. The new name is shared by all household members and assistants. Use `rename_tablet` or send `POST /v1/agent/household` with `{"action":"rename","device_id":"<connected ID>","current_name":"<exact device_name>","new_name":"Kitchen Frame"}`. Use 1–60 printable characters. Read the device again to verify the same ID and new name. If someone else renamed it, check with the owner before overwriting their choice. Pairing, access, content and the current screen stay in place. The portal fallback is **Settings & help → Tablet settings → Rename tablet**.
+
 ## Share a tablet with another household member
 
 Several adults can manage the same tablet from separate Google accounts. Pairing codes are still single-use initial setup codes. To add another trusted adult, invite them into the existing tablet; do not unpair it or create a replacement device. Existing experiences, downloads, PIN settings, and pairing remain intact.
