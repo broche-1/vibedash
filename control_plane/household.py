@@ -34,6 +34,21 @@ def members(db, device_id, subject):
         WHERE o.device_id=? ORDER BY o.rowid''',(device_id,))]
 
 
+def rename_tablet(db, device_id, subject, current_name, new_name):
+    """Called under BEGIN IMMEDIATE. Every member sees the same tablet name."""
+    owner = db.execute('SELECT name FROM device_owners WHERE device_id=? AND subject=?',
+                       (device_id, subject)).fetchone()
+    if not owner:
+        raise ValueError('Tablet not found in your account.')
+    if current_name != owner[0]:
+        raise ValueError('The tablet name has changed. Check the current name and try again.')
+    if not isinstance(new_name, str) or not new_name.isprintable() or not 1 <= len(new_name.strip()) <= 60:
+        raise ValueError('Enter a tablet name between 1 and 60 printable characters.')
+    name = new_name.strip()
+    db.execute('UPDATE device_owners SET name=? WHERE device_id=?', (name, device_id))
+    return name
+
+
 def invite(db, device_id, subject, label, hash_token, now):
     if not db.execute('SELECT 1 FROM device_owners WHERE device_id=? AND subject=?',(device_id,subject)).fetchone():
         raise ValueError('Tablet not found in your account.')
@@ -108,6 +123,10 @@ class HandlerMixin:
                 device_id=form.get('device','')
                 if not self.app_owner(db,account,device_id): self.send_error(404); return True
                 action=form.get('action')
+                if action=='rename':
+                    rename_tablet(db, device_id, account.subject, form.get('current_name'), form.get('new_name'))
+                    self.redirect('/portal')
+                    return True
                 if action=='invite':
                     if form.get('confirm')!='yes': raise ValueError('Confirm that this household member should have full access.')
                     token=invite(db,device_id,account.subject,form.get('label'),self.app_hash,int(time.time()))
@@ -157,6 +176,12 @@ class HandlerMixin:
                 device_id,subject=row
                 if method=='GET':
                     self.send_json(200,{'members':members(db,device_id,subject),'invitation_ttl_seconds':TTL,'permissions':'full_tablet_management'}); return
+                if data.get('action') == 'rename':
+                    if data.get('device_id') != device_id:
+                        raise ValueError('Check the connected tablet ID before renaming.')
+                    name = rename_tablet(db, device_id, subject, data.get('current_name'), data.get('new_name'))
+                    self.send_json(200, {'device_id': device_id, 'device_name': name})
+                    return
                 if data.get('action')!='invite' or data.get('confirm_full_access') is not True: raise ValueError('Obtain household approval for full tablet access, then use action invite and confirm_full_access: true.')
                 secret=invite(db,device_id,subject,data.get('member_name'),self.app_hash,int(time.time()))
                 self.send_json(201,{'invite_url':self.app_origin+'/portal/join#invite='+secret,'expires_in':TTL,'single_use':True,'permissions':'full_tablet_management'})

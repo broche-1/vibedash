@@ -90,6 +90,14 @@ class MCPTest(unittest.TestCase):
         self.assertEqual(data['device_name'], 'Kitchen')
         self.assertNotIn(token, json.dumps(result))
 
+    def test_rename_connected_tablet(self):
+        token = self.connect_mcp()
+        args = dict(device_id='tablet', current_name='Kitchen', new_name='Breakfast nook')
+        _, _, result = self.rpc(token, 'tools/call', {'name':'rename_tablet', 'arguments':args})
+        self.assertEqual(result['result']['structuredContent'], {'device_id':'tablet','device_name':'Breakfast nook'})
+        _, _, check = self.rpc(token, 'tools/call', {'name':'get_tablet'})
+        self.assertEqual(check['result']['structuredContent']['device_name'], 'Breakfast nook')
+
     def test_switch_home_uses_connected_tablet(self):
         token = self.connect_mcp()
         with closing(registry.connect(self.db)) as db, db:

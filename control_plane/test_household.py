@@ -125,3 +125,41 @@ class HouseholdTests(unittest.TestCase):
             for table in ('device_owners','household_members','household_invites','agent_credentials'):
                 self.assertEqual(db.execute(f'SELECT COUNT(*) FROM {table} WHERE device_id="kitchen"').fetchone()[0],0)
         self.assertEqual(self.assignment(self.tablet)[0],410)
+
+    def test_shared_rename_preserves_assignment_and_rejects_stale_names(self):
+        self.configure()
+        self.cli('assign','kitchen','https://example.com/game')
+        original = self.assignment(self.tablet)
+        self.assertEqual(self.accept(self.invite())[0], 303)
+        form = dict(action='rename', device='kitchen', csrf=self.dad_csrf,
+                    current_name='Kitchen', new_name='  Mom & Dad  ')
+        def rename(cookie, **changes):
+            return self.http('POST','/portal/household',cookie=cookie,form={**form,**changes})[0]
+        stranger, csrf = self.session('stranger')
+        self.assertEqual(rename(stranger, csrf=csrf), 404)
+        self.assertEqual(rename(self.dad_cookie, csrf='wrong'), 403)
+        self.assertEqual(rename(self.dad_cookie), 303)
+        self.assertEqual(rename(self.cookie, csrf=self.csrf, new_name='Stale'), 400)
+        for cookie in (self.cookie, self.dad_cookie):
+            page = self.http('GET','/portal',cookie=cookie)[2]
+            self.assertIn(b'Rename tablet', page)
+            self.assertIn(b'data-tablet="Mom &amp; Dad"', page)
+        self.assertEqual(self.assignment(self.tablet), original)
+        self.assertEqual(self.request('GET','/v1/agent/device',self.agent)[1]['device_name'], 'Mom & Dad')
+
+    def test_agent_rename_validates_name_device_and_membership(self):
+        self.configure()
+        def rename(**changes):
+            data = dict(action='rename',device_id='kitchen',current_name='Kitchen',new_name='Family Room')
+            return self.http('POST','/v1/agent/household',f'Bearer {self.agent}',data={**data,**changes})[0]
+        for name in ('  ', 'a'*61, 'a\nb', None, 123):
+            self.assertEqual(rename(new_name=name),400)
+        self.assertEqual(rename(device_id='other'),400)
+        self.assertEqual(rename(current_name='Bedroom'),400)
+        self.assertEqual(rename(),200)
+        self.assertEqual(self.request('GET','/v1/agent/device',self.agent)[1]['device_name'], 'Family Room')
+        # A single owner is automatically attributed during legacy credential migration.
+        self.assertEqual(self.accept(self.invite())[0], 303)
+        with closing(registry.connect(self.db)) as db, db:
+            db.execute('DELETE FROM agent_memberships')
+        self.assertEqual(rename(current_name='Family Room',new_name='Unauthorized'),400)

@@ -141,6 +141,12 @@ def device_card(handler, db, account, info):
     body += '<details class="utility"><summary>Tablet settings</summary><div class="utility-body">'
     body += f'<p><strong>{esc(name)}</strong> · {status}</p>'
     if account.subject is not None:
+        body += (f'<form action="/portal/household" method="post">{fields}'
+                 f'<input type="hidden" name="action" value="rename">'
+                 f'<input type="hidden" name="current_name" value="{esc(name)}">'
+                 f'<label>Tablet name<input name="new_name" value="{esc(name)}" maxlength="60" required></label>'
+                 '<p class="muted">Everyone in your household and their connected assistants will see this name.</p>'
+                 '<button type="submit">Rename tablet</button></form>')
         body += f'<p><a href="/portal/launcher?{query}">Home tiles &amp; tablet PIN</a></p><p><a href="/portal/apps?{query}">App library &amp; versions</a></p>'
         body += assistant_picker(fields,pending_link,has_agent)
     body += '</div></details>'

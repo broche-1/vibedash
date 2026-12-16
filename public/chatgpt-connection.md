@@ -24,6 +24,10 @@ Install/connect the private plugin, sign into Wonderframed with the tablet owner
 
 The connection grants full management access to the selected tablet, not just read access. It expires after 30 days, with no refresh-token grant in this version. Reconnect when it expires. Revoking all agent tokens in the owner portal also revokes this connection, while preserving pairing and saved content. A separate Muse connection remains valid unless you revoke all tablet tokens.
 
+## Updating a private connection
+
+After adding server tools, open ChatGPT → Plugins → Manage → Wonderframed → **Refresh tools**. Confirm the assistant can see `rename_tablet` and `switch_tile` before promising either action. See the agent guide for shared names and display verification.
+
 ## Tools in the first version
 
 Read tablet status, runtime capabilities, launcher configuration, app library, app source, and deployment history. Upload a managed HTML app candidate for private preview without changing the screen. After owner approval, assign a managed app, publish a static dashboard, or assign a standalone hosted app. App assignment still requires the reviewed current deployment ID; stale assignments are rejected. Raw tokens never enter tool arguments or results.
