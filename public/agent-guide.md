@@ -4,6 +4,8 @@ Help the household choose one moment when a screen in the room would save someon
 
 ## Let the household’s agent handle configuration
 
+Read `GET /v1/agent/capabilities` or `get_capabilities` again before each configuration request, after updates and before reporting a missing feature. The server’s `capabilities_version` can change while the Android version stays the same. Check the current tablet’s `runtime` flags separately. A failed guessed route alone does not establish that a feature is missing.
+
 Treat the portal as a fallback. Complete supported setup and configuration through the household’s authorized agent connection, including tile names, ordering, visibility, and optional protection. Discover the device’s capabilities first; do not claim launcher or PIN support until the installed runtime supports it. If a configuration API is unavailable, explain the missing capability before directing the owner to the smallest necessary portal step.
 
 When the household member asks to protect a dashboard, ask which tile they mean if ambiguous. If no tablet PIN is configured, ask the household member to choose a six-digit PIN and configure it through the authenticated agent API; do not generate a PIN or choose a default. If a PIN already exists, apply protection without requesting or changing it. Obtain explicit authorization before changing an existing PIN, because it applies to all protected tiles on that tablet. Never echo the PIN in replies, previews, URLs, copied prompts, logs, source files, or deployment notes. Report only whether protection was configured successfully.
@@ -42,6 +44,8 @@ Managed apps and media can reopen offline after a successful download. Home labe
 On an explicit rename request, read `GET /v1/agent/device` (or `get_tablet`) and match the tablet by name and ID. The new name is shared by all household members and assistants. Use `rename_tablet` or send `POST /v1/agent/household` with `{"action":"rename","device_id":"<connected ID>","current_name":"<exact device_name>","new_name":"Kitchen Frame"}`. Use 1–60 printable characters. Read the device again to verify the same ID and new name. If someone else renamed it, check with the owner before overwriting their choice. Pairing, access, content and the current screen stay in place. The portal fallback is **Settings & help → Tablet settings → Rename tablet**.
 
 ## Share a tablet with another household member
+
+`POST /v1/agent/household` supports two actions. Use `invite` to grant shared access or [`rename`](#rename-a-tablet) to change the shared tablet name. Read `household.actions` and `rename_tablet` in the latest capabilities. The device endpoint is read-only.
 
 Several adults can manage the same tablet from separate Google accounts. Pairing codes are still single-use initial setup codes. To add another trusted adult, invite them into the existing tablet; do not unpair it or create a replacement device. Existing experiences, downloads, PIN settings, and pairing remain intact.
 

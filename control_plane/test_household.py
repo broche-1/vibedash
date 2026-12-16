@@ -163,3 +163,21 @@ class HouseholdTests(unittest.TestCase):
         with closing(registry.connect(self.db)) as db, db:
             db.execute('DELETE FROM agent_memberships')
         self.assertEqual(rename(current_name='Family Room',new_name='Unauthorized'),400)
+
+    def test_discovery_and_read_only_device_rename_guidance(self):
+        self.configure()
+        device = self.request('GET', '/v1/agent/device', self.agent)[1]
+        caps = self.request('GET', '/v1/agent/capabilities', self.agent)[1]
+        for key in ('household', 'rename_tablet', 'capabilities_version', 'launcher'):
+            self.assertEqual(caps[key], device['capabilities'][key])
+        self.assertGreaterEqual(caps['capabilities_version'], 1)
+        self.assertEqual(caps['household']['actions'], ['invite', 'rename'])
+        self.assertEqual(caps['household']['endpoint'], caps['rename_tablet']['path'])
+        self.assertIn('switch', caps['launcher']['actions'])
+        for method in ('PATCH', 'POST'):
+            status, headers, body = self.http(method, '/v1/agent/device', f'Bearer {self.agent}',
+                                              data={'device_name':'Unintended'})
+            self.assertEqual(status, 405)
+            self.assertIn(b'Allow: GET', headers)
+            self.assertEqual(json.loads(body)['rename_tablet'], caps['rename_tablet'])
+        self.assertEqual(self.request('GET','/v1/agent/device',self.agent)[1]['device_name'], 'Kitchen')

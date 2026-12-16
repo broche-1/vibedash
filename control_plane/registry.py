@@ -564,7 +564,21 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if not self.dispatch_apps("DELETE"):
                 self.send_error(404)
 
+        def device_write_hint(self):
+            self.send_json(405, {
+                'error': 'Device is read-only. To rename, POST /v1/agent/household with action rename.',
+                'discover': 'GET /v1/agent/capabilities',
+                'rename_tablet': self.app_capabilities()['rename_tablet'],
+            })
+
+        def do_PATCH(self):
+            if urlsplit(self.path).path == '/v1/agent/device':
+                return self.device_write_hint()
+            self.send_error(501)
+
         def do_POST(self):
+            if urlsplit(self.path).path == '/v1/agent/device':
+                return self.device_write_hint()
             if review_login and self.path == '/review/login':
                 review_login.submit(self)
                 return
@@ -1000,6 +1014,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
 
         def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False, form_redirect=None, cookies=(), referrer_policy="no-referrer"):
             self.send_response(status)
+            if status == 405 and urlsplit(self.path).path == '/v1/agent/device':
+                self.send_header("Allow", "GET")
             self.send_header("Content-Type", content_type)
             self.send_header("Content-Length", str(len(body)))
             self.send_header("Cache-Control", "no-store")
