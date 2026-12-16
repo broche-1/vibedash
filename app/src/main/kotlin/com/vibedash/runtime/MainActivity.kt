@@ -200,6 +200,7 @@ class MainActivity : Activity() {
     private fun pollDevice(device: DeviceRegistry, generation: Int, manual: Boolean = false) {
         flushReports(device)
         val result = runCatching { device.fetchState(displayedDeploymentId.get()) }
+        val requestedAt = SystemClock.elapsedRealtime()
         val library = if ((result.getOrNull() as? DeviceRegistry.State.Assigned)?.launcherRevision != null)
             runCatching { device.fetchLauncher() } else null
         runOnUiThread {
@@ -212,12 +213,28 @@ class MainActivity : Activity() {
                     if (family == null) family = FamilyLauncher(this, device.cacheKey, mediaExecutor)
                     val oldRevision = family?.manifest?.optInt("revision")
                     val fresh = library?.getOrNull()
-                    if (fresh != null) runCatching { family?.accept(fresh); device.launcherRevision = fresh.getInt("revision") }
+                    val launcher = requireNotNull(family)
+                    val command = fresh?.remove("switch") as? org.json.JSONObject
+                    val accepted = fresh != null && runCatching {
+                        if (oldRevision != fresh.getInt("revision")) launcher.accept(fresh)
+                        device.launcherRevision = fresh.getInt("revision")
+                    }.isSuccess
                     val current = family?.items?.find { it.getString("id") == selectedTile && !it.getBoolean("hidden") }
                     val changedPin = family?.manifest?.optInt("pin_revision") != openedPinRevision
                     val changedLock = current?.optBoolean("requires_pin") == true && !openedLocked
                     if (!wasRequired || (selectedTile == null && oldRevision != family?.manifest?.optInt("revision")) ||
                         (selectedTile != null && (current == null || changedPin || changedLock))) showHome()
+                    if (accepted && foreground) {
+                        val target = launcher.consume(command, SystemClock.elapsedRealtime() - requestedAt)
+                        if (target != null) {
+                            device.receivedSwitch = command?.getString("id")
+                            showHome()
+                            launcher.items.firstOrNull { it.getString("id") == target && !it.getBoolean("hidden") }
+                                ?.let { launcher.select(it, ::openTile) }
+                        } else if (current != null && selectedTile != null) {
+                            refreshTile(current)
+                        }
+                    }
                     lastDeviceState = state
                     return@onSuccess
                 }
@@ -281,6 +298,41 @@ class MainActivity : Activity() {
     private var openedPinRevision = 0
     private var openedLocked = false
 
+    private var attemptedRelease: String? = null
+    private var lastTouch = -60_000L
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        lastTouch = SystemClock.elapsedRealtime()
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun openTile(item: org.json.JSONObject) {
+        val current = family?.items?.find {
+            it.getString("id") == item.getString("id") && !it.getBoolean("hidden")
+        } ?: return
+        selectedTile = current.getString("id")
+        openedPinRevision = family?.manifest?.optInt("pin_revision") ?: 0
+        openedLocked = current.getBoolean("requires_pin")
+        loadTile(current)
+    }
+
+    private fun loadTile(item: org.json.JSONObject) {
+        attemptedRelease = item.getString("deployment_id")
+        openPage(DeviceRegistry.State.Assigned(DeviceRegistry.parseAppUrl(item.getString("url")),
+            attemptedRelease, hosted = item.optBoolean("hosted")))
+    }
+
+    private fun refreshTile(item: org.json.JSONObject) {
+        val id = item.getString("deployment_id")
+        if (loadingPage?.assignment?.deploymentId != null && loadingPage?.assignment?.deploymentId != id) {
+            discardLoadingPage()
+        }
+        if (loadingPage != null || attemptedRelease == id || displayedDeploymentId.get() == id) return
+        if (displayedPage != null && item.getString("kind") == "game" &&
+            SystemClock.elapsedRealtime() - lastTouch < 60_000L) return
+        loadTile(item)
+    }
+
     private fun showHome() {
         family?.dismiss()
         selectedTile = null
@@ -290,15 +342,7 @@ class MainActivity : Activity() {
         displayedDeploymentId.set(null)
         registry?.surface = "home"
         statusView?.let(screen::removeView)
-        val home = family?.home { item ->
-            val current = family?.items?.find { it.getString("id") == item.getString("id") && !it.getBoolean("hidden") }
-            if (current != null) {
-                selectedTile = current.getString("id")
-                openedPinRevision = family?.manifest?.optInt("pin_revision") ?: 0
-                openedLocked = current.getBoolean("requires_pin")
-                openPage(DeviceRegistry.State.Assigned(DeviceRegistry.parseAppUrl(current.getString("url")), current.getString("deployment_id"), hosted = current.optBoolean("hosted")))
-            }
-        } ?: return
+        val home = family?.home(::openTile) ?: return
         statusView = home
         screen.addView(home, FrameLayout.LayoutParams(-1,-1))
         updateRefreshControls()
@@ -709,6 +753,11 @@ class MainActivity : Activity() {
         lastLoadAt = SystemClock.elapsedRealtime()
         displayedDeploymentId.set(page.assignment.deploymentId)
         registry?.surface = "experience"
+        val tile = selectedTile
+        if (tile != null && !openedLocked) page.view.postDelayed({
+            if (foreground && displayedPage === page && selectedTile == tile && !openedLocked)
+                family?.capture(tile, page.assignment.deploymentId, page.view)
+        }, 1500)
         previous?.let(::dispose)
         pruneMediaCache(page, previous)
         pruneAppCache(page, previous)

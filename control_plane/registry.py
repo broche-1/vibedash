@@ -356,6 +356,7 @@ def unpair_device(db, device_id):
     revoke_agent_credentials(db, device_id)
     for table in ("agent_feedback", "deployment_observations", "deployment_api_observations", "device_surfaces", "deployment_kinds", "assistant_oauth_attempts"):
         db.execute(f"DELETE FROM {table} WHERE device_id=?", (device_id,))
+    db.execute("DELETE FROM launcher_commands WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM launcher_items WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM launcher_settings WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM app_tombstones WHERE device_id = ?", (device_id,))
@@ -757,6 +758,9 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         desired = deployment(db, row[0])
                         interactive.record_runtime(db, row[0], self.headers.get("X-VibeDash-Runtime"))
                         if heartbeat:
+                            received = self.headers.get('X-Wonderframed-Switch')
+                            if received:
+                                db.execute('UPDATE launcher_commands SET received=1 WHERE device_id=? AND command_id=? AND received=0', (row[0],received))
                             record_heartbeat(db, row[0], displayed, int(time.time()))
                             progress.surface(db, row[0], self.headers.get("X-Wonderframed-Surface"), displayed, self.headers.get("X-Wonderframed-Launcher-Revision"))
                     else:

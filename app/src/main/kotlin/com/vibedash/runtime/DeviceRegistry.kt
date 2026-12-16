@@ -19,6 +19,7 @@ internal class DeviceRegistry private constructor(
         .digest("${base.resolve("/v1/device/assignment")}\n$token".toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+    @Volatile var receivedSwitch: String? = null
     @Volatile var surface = "idle"
     @Volatile var launcherRevision: Int? = null
 
@@ -167,12 +168,13 @@ internal class DeviceRegistry private constructor(
             if (path == "/v1/device/assignment") {
                 connection.setRequestProperty("X-VibeDash-Displayed-Deployment", displayedId ?: "none")
                 connection.setRequestProperty("X-Wonderframed-Surface", surface)
+                receivedSwitch?.let { connection.setRequestProperty("X-Wonderframed-Switch", it) }
                 launcherRevision?.let { connection.setRequestProperty("X-Wonderframed-Launcher-Revision", it.toString()) }
                 connection.setRequestProperty("X-VibeDash-Runtime", JSONObject()
                     .put("android_sdk", android.os.Build.VERSION.SDK_INT)
                     .put("vibedash_version", BuildConfig.VERSION_NAME)
                     .put("webview_version", android.webkit.WebView.getCurrentWebViewPackage()?.versionName ?: "unknown")
-                    .put("launcher_v1", true).put("managed_apps_v1", true)
+                    .put("remote_switch_v1", true).put("launcher_v1", true).put("managed_apps_v1", true)
                     .put("deployment_observations_v1", true).put("hosted_probe_v1", true).toString())
             }
             connection.requestMethod = method

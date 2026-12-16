@@ -165,6 +165,8 @@ def record_runtime(db, device_id, value):
                 or not isinstance(data.get('managed_apps_v1'), bool)):
             return
         clean = {k: data[k] for k in ('android_sdk', 'webview_version', 'managed_apps_v1')}
+        if data.get('remote_switch_v1') is True:
+            clean['remote_switch_v1'] = True
         clean['launcher_v1'] = data.get('launcher_v1') is True
         clean['deployment_observations_v1'] = data.get('deployment_observations_v1') is True
         clean['hosted_probe_v1'] = data.get('hosted_probe_v1') is True
