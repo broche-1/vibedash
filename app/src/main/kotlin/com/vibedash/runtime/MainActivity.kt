@@ -214,11 +214,15 @@ class MainActivity : Activity() {
                     val oldRevision = family?.manifest?.optInt("revision")
                     val fresh = library?.getOrNull()
                     val launcher = requireNotNull(family)
+                    if (device.launcherRevision == null) cacheUpdatedApps(device, launcher.items)
                     val command = fresh?.remove("switch") as? org.json.JSONObject
                     val accepted = fresh != null && runCatching {
                         if (oldRevision != fresh.getInt("revision")) launcher.accept(fresh)
                         device.launcherRevision = fresh.getInt("revision")
                     }.isSuccess
+                    if (accepted && oldRevision != device.launcherRevision) {
+                        cacheUpdatedApps(device, launcher.items)
+                    }
                     val current = family?.items?.find { it.getString("id") == selectedTile && !it.getBoolean("hidden") }
                     val changedPin = family?.manifest?.optInt("pin_revision") != openedPinRevision
                     val changedLock = current?.optBoolean("requires_pin") == true && !openedLocked
@@ -298,6 +302,36 @@ class MainActivity : Activity() {
     private var openedPinRevision = 0
     private var openedLocked = false
 
+    // Warm only previously opened, unlocked managed apps. Never start a hidden WebView.
+    private var previousApps = emptyMap<String, String>()
+    private fun cacheUpdatedApps(device: DeviceRegistry, items: List<org.json.JSONObject>) {
+        val directory = filesDir.resolve("apps/${device.cacheKey}")
+        val next = mutableMapOf<String, String>()
+        var warming = false
+        for (item in items) {
+            val tile = item.getString("id")
+            if (item.getBoolean("hidden") || item.getBoolean("requires_pin")) continue
+            val url = DeviceRegistry.parseAppUrl(item.getString("url")) ?: continue
+            val release = device.appReleaseId(url) ?: continue
+            next[tile] = release
+            val old = previousApps[tile] ?: continue
+            if (warming || tile == selectedTile || release == old || !directory.resolve("$old.json").isFile) continue
+            warming = true
+            mediaExecutor.execute {
+                runCatching {
+                    device.downloadApp(url, directory)
+                    runOnUiThread {
+                        if (previousApps[tile] == release) {
+                            directory.resolve("$old.json").delete()
+                            if (foreground && selectedTile == null && family?.dialog?.isShowing == false) showHome()
+                        }
+                    }
+                }
+            }
+        }
+        previousApps = next
+    }
+
     private var attemptedRelease: String? = null
     private var lastTouch = -60_000L
 
@@ -327,10 +361,8 @@ class MainActivity : Activity() {
         if (loadingPage?.assignment?.deploymentId != null && loadingPage?.assignment?.deploymentId != id) {
             discardLoadingPage()
         }
-        if (loadingPage != null || attemptedRelease == id || displayedDeploymentId.get() == id) return
-        if (displayedPage != null && item.getString("kind") == "game" &&
-            SystemClock.elapsedRealtime() - lastTouch < 60_000L) return
-        loadTile(item)
+        if (loadingPage == null && shouldRefreshTile(id, attemptedRelease, displayedDeploymentId.get(),
+                item.getString("kind"), SystemClock.elapsedRealtime() - lastTouch)) loadTile(item)
     }
 
     private fun showHome() {
@@ -446,6 +478,7 @@ class MainActivity : Activity() {
         family?.clear()
         family = null
         launcherRequired = false
+        previousApps = emptyMap()
         selectedTile = null
         assignments.getStringSet("${device.cacheKey}:app-origins", emptySet()).orEmpty().toSet()
             .forEach { android.webkit.WebStorage.getInstance().deleteOrigin(it) }

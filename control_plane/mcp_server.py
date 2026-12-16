@@ -15,7 +15,7 @@ def tool(name, description, method, route, properties=None, required=(), destruc
     return {'name': name, 'description': description,
         'inputSchema': {'type': 'object', 'properties': properties or {}, 'required': list(required), 'additionalProperties': False},
         'annotations': {'readOnlyHint': method == 'GET', 'destructiveHint': destructive,
-            'idempotentHint': True, 'openWorldHint': name in ('assign_hosted_app', 'assign_app')},
+            'idempotentHint': name != 'switch_tile', 'openWorldHint': name in ('assign_hosted_app', 'assign_app')},
         '_method': method, '_route': route}
 
 

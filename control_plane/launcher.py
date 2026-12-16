@@ -72,6 +72,8 @@ def manifest(db, device_id, private=False):
         item['hosted'] = bool(hosted.identify(db,device_id,item['url']))
         item['readiness'] = progress.describe(db,device_id,item['deployment_id'])
         item['hidden'], item['requires_pin'] = bool(item['hidden']), bool(item['requires_pin'])
+    if not private:
+        result['switch_ttl_seconds'] = 60
     command = db.execute('SELECT command_id, revision, target, expires, received FROM launcher_commands WHERE device_id=?',
                          (device_id,)).fetchone()
     if command and enabled and command[1] == revision:

@@ -90,6 +90,20 @@ class MCPTest(unittest.TestCase):
         self.assertEqual(data['device_name'], 'Kitchen')
         self.assertNotIn(token, json.dumps(result))
 
+    def test_switch_home_uses_connected_tablet(self):
+        token = self.connect_mcp()
+        with closing(registry.connect(self.db)) as db, db:
+            db.execute("INSERT OR REPLACE INTO device_runtimes VALUES (?,?)", ('tablet', json.dumps({'remote_switch_v1': True})))
+            db.execute("INSERT INTO launcher_settings(device_id,enabled,revision) VALUES ('tablet',1,4)")
+        def switch(revision):
+            return self.rpc(token, 'tools/call', {'name': 'switch_tile',
+                'arguments': {'revision': revision, 'target': 'home'}})[2]
+        self.assertIn('error', switch(True))
+        self.assertTrue(switch(3)['result']['isError'])
+        command = switch(4)['result']['structuredContent']['switch']
+        self.assertEqual(command['target'], 'home')
+        self.assertEqual(command['status'], 'pending')
+
     def test_origin_version_notifications_and_methods(self):
         token = self.connect_mcp()
         self.assertEqual(self.rpc(token, 'ping', extra='Origin: https://evil.example\r\n')[0], 403)

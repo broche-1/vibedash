@@ -85,7 +85,8 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
     }.getOrNull()
     fun clear() {
         dismiss()
-        prefs.edit().remove(key).remove("$key:enabled").remove("$key:failures").remove("$key:until").commit()
+        previews.clear()
+        prefs.edit().remove("$key:received").remove(key).remove("$key:enabled").remove("$key:failures").remove("$key:until").commit()
         KeyStore.getInstance("AndroidKeyStore").apply { load(null); deleteEntry(alias) }
         manifest = null
     }
@@ -114,7 +115,10 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
             val scale = maxOf(288f / view.width, 162f / view.height)
             canvas.translate((288 - view.width * scale)/2, (162 - view.height * scale)/2)
             canvas.scale(scale, scale)
-            view.draw(canvas)
+            val video = (view as? ArtworkView)?.getChildAt(0) as? android.view.TextureView
+            if (video != null) {
+                if (video.getBitmap(bitmap) == null) return
+            } else view.draw(canvas)
             previews[release] = bitmap
         }
     }
@@ -126,6 +130,8 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
 
     fun home(open: (JSONObject) -> Unit): View = ScrollView(activity).apply {
         setBackgroundColor(Color.rgb(245,246,237))
+        alpha = 0f
+        animate().alpha(1f).setDuration(160).start()
         addView(LinearLayout(activity).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(dp(24),dp(24),dp(24),dp(32))
@@ -176,7 +182,7 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
                                 setImageBitmap(preview); scaleType = ImageView.ScaleType.CENTER_CROP
                             }, FrameLayout.LayoutParams(-1,-1))
                             else addView(TextView(activity).apply {
-                                text = if (locked) "🔒" else title.take(1).uppercase()
+                                text = if (locked) "🔒" else title.substring(0, title.offsetByCodePoints(0, 1)).uppercase()
                                 gravity = Gravity.CENTER; textSize = 40f; setTextColor(Color.WHITE)
                             }, FrameLayout.LayoutParams(-1,-1))
                         }, LinearLayout.LayoutParams(-1,height))
