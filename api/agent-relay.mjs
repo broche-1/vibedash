@@ -30,7 +30,14 @@ function registryPath(search, method) {
 
 export default {
     async fetch(request) {
-        const path = registryPath(new URL(request.url).searchParams, request.method);
+        const query = new URL(request.url).searchParams;
+        if (query.get("operation") === "device" && ["POST", "PATCH"].includes(request.method)) {
+            return Response.json({
+                error: "Device is read-only. To rename, POST /v1/agent/household with action rename.",
+                discover: "GET /v1/agent/capabilities",
+            }, {status: 405, headers: {Allow: "GET", "Cache-Control": "no-store"}});
+        }
+        const path = registryPath(query, request.method);
         if (!path) return json({error: "Unknown agent route."}, 404);
 
         const upstream = URL.parse(process.env.VIBEDASH_AGENT_UPSTREAM ?? "");

@@ -180,7 +180,18 @@ def record_runtime(db, device_id, value):
 
 
 def capabilities():
-    return {'household': {'endpoint': '/v1/agent/household', 'permissions': 'equal_parent_management', 'invite_ttl_seconds': 86400, 'single_use': True}, 'launcher': {'version': 1, 'minimum_vibedash_version': '0.3.0', 'endpoint': '/v1/agent/launcher',
+    return {
+        # Bump when the agent contract changes, independently of Android releases.
+        'capabilities_version': 1,
+        'discovery': 'Refresh GET /v1/agent/capabilities before configuration, after updates and before reporting a missing feature. Check runtime separately.',
+        'household': {
+            'endpoint': '/v1/agent/household', 'permissions': 'equal_parent_management',
+            'actions': ['invite', 'rename'], 'invite_ttl_seconds': 86400, 'single_use': True,
+            'rename': 'See rename_tablet. Read device_id and device_name from GET /v1/agent/device first.',
+        },
+        'launcher': {'version': 1, 'minimum_vibedash_version': '0.3.0', 'endpoint': '/v1/agent/launcher',
+            'actions': ['enable', 'add', 'edit', 'remove', 'set_pin', 'switch'],
+            'switch': {'requires': 'runtime.remote_switch_v1', 'required': ['revision', 'target'], 'target': 'visible tile ID or home'},
             'startup': 'home', 'pin_digits': 6, 'pin_unlock': 'native tablet keypad',
             'configuration': 'Agent-managed with household authorization; never echo or invent a tablet PIN.'}, 'managed_apps': {'version': 1, 'format': 'single_html', 'max_html_bytes': MAX_HTML_BYTES,
             'max_json_bytes': BODY_LIMIT, 'max_releases_per_device': RELEASE_LIMIT,

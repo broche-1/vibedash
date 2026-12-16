@@ -47,3 +47,12 @@ test('managed app relay preserves scope, methods, content type, and upload limit
     else process.env.VIBEDASH_AGENT_UPSTREAM = oldOrigin;
   }
 });
+
+test('guessed tablet writes point to the supported rename action', async () => {
+  for (const method of ['PATCH', 'POST']) {
+    const response = await relay.fetch(new Request('https://relay.example.com/?operation=device', {method}));
+    assert.equal(response.status, 405);
+    assert.equal(response.headers.get('allow'), 'GET');
+    assert.match((await response.json()).error, /POST \/v1\/agent\/household with action rename/);
+  }
+});
