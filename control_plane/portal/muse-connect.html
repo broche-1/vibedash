@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Connect Muse · Wonderframed</title>
+  <link rel="stylesheet" href="/portal/home.css"><script src="/portal/pair.js" defer></script>
+</head>
+<body><main class="connection-flow">
+  <a href="/portal">My tablets</a>
+  <header class="intro"><p class="eyebrow">Next · Connect your assistant</p><h1>Let Muse help</h1><p>Connect Muse to <strong>$device</strong>, then try your first dashboard together.</p></header>
+  <section class="connection-card">
+    <h2>Send this to Muse</h2>
+    <p>Copy the message into your Muse conversation. It tells Muse which tablet to connect and what to suggest next.</p>
+    <div class="actions"><button type="button" id="copy-setup">Copy message for Muse</button>$launch</div>
+    <p id="share-feedback" role="status" aria-live="polite"></p>
+    <details><summary>Read the message</summary><textarea id="setup-message" aria-label="Setup message" readonly rows="9">$prompt</textarea></details>
+  </section>
+  <section class="connection-card">
+    <h2>When Muse shows “Add custom connector”</h2>
+    <ol class="connection-steps">
+      <li>Tap <strong>Add</strong> in Muse’s chat.</li>
+      <li>In <strong>Client ID</strong>, enter <code>$client_id</code>. Tap <strong>Add</strong> and confirm in Muse.</li>
+      <li>On Wonderframed, check <strong>$device</strong> and tap <strong>Allow tablet access</strong>.</li>
+    </ol>
+    <p>Return to Muse. It will verify the connection and offer a starter dashboard. Nothing is published until you approve a preview.</p>
+  </section>
+</main></body></html>

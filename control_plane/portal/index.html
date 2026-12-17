@@ -24,16 +24,20 @@
     <section class="pairing" aria-labelledby="pair-heading" id="pairing" $pairing_hidden>
       <div class="intro">
         <h1 id="pair-heading">$pair_heading</h1>
-        <p>Open Wonderframed on your tablet. Use your phone’s camera to scan the QR code, or enter the code shown below it.</p>
+        <p id="pairing-intro">Scan the QR on your tablet to get started. If you can’t scan, enter its pairing code below.</p>
       </div>
       <form method="post" action="/portal/claim">
         <input type="hidden" name="csrf" value="$csrf">
-        <p id="pairing-code-ready" hidden>QR scanned. Which room is your tablet in?</p>
+        <div id="pairing-code-ready" class="scan-confirmation" role="status" hidden>
+          <span class="scan-icon" aria-hidden="true">✓</span>
+          <div><strong data-scan-title>Code received</strong><p data-scan-detail>Your tablet is ready to pair.</p></div>
+        </div>
+        <p class="setup-step" data-pair-step aria-live="polite">Step 1 of 2 · Choose a room</p>
         <label id="pairing-code-field">Pairing code
           <input id="code" name="code" autocomplete="off" autocapitalize="characters"
                  spellcheck="false" pattern="([0-9A-Fa-f]{8}|[A-Za-z0-9_-]{43})" maxlength="43" required>
         </label>
-        <fieldset class="room-picker"><legend>Which room?</legend>
+        <fieldset class="room-picker" data-room-step><legend>Which room is your tablet in?</legend>
           <button type="button" data-room="Kitchen" aria-pressed="false">Kitchen</button>
           <button type="button" data-room="Living room" aria-pressed="false">Living room</button>
           <button type="button" data-room="Bedroom" aria-pressed="false">Bedroom</button>
@@ -42,17 +46,21 @@
         <input type="hidden" name="timezone">
         <input type="hidden" name="latitude">
         <input type="hidden" name="longitude">
+        <section class="pair-next" data-pair-next aria-labelledby="pair-next-heading">
+          <h2 id="pair-next-heading">Ready to pair</h2>
+          <p>We’ll call it <strong data-chosen-name>your tablet</strong>. You can change this later.</p>
+          <details data-name-editor open><summary>Change tablet name</summary>
+            <label>Tablet name <input name="device" autocomplete="off" placeholder="Kitchen" maxlength="60" required></label>
+          </details>
+          <p>Pair this tablet with your account. Your assistant gets access only after you approve its connection.</p>
+          <button class="pair-primary" type="submit">Pair tablet</button>
+        </section>
         <details><summary>Add approximate location (optional)</summary>
           <p>Use your phone’s location for local dashboards. Only an approximate area is saved with this tablet.</p>
           <button type="button" data-location>Use phone location</button>
           <button type="button" data-clear-location>Remove location</button>
           <p role="status" data-location-status>You can pair without sharing your location.</p>
         </details>
-        <label>Tablet name
-          <input name="device" autocomplete="off" placeholder="Kitchen" maxlength="60" required>
-        </label>
-        <p>Pair this tablet with your account. Your assistant gets access only after you approve its connection.</p>
-        <button type="submit">Pair tablet</button>
       </form>
     </section>
     <section aria-label="Paired tablets" id="tablets" $tablets_hidden>

@@ -2,6 +2,10 @@
 
 Help the household choose one moment when a screen in the room would save someone a question, a search, or a forgotten task. Build the smallest dashboard that makes that moment easier. Handle the technical work yourself.
 
+## First screen after connecting
+
+After verifying the expected tablet name and ID, read the `onboarding` guidance in `GET /v1/agent/device` (`get_tablet`). When `needs_first_screen` is true, do not stop at “Connected” or an open-ended “What would you like?” Offer two relevant existing starter ideas, such as Family Dashboard and Family Arcade, explain each in one sentence, and ask which to try. Use the returned starter briefs and this guide; these are examples to personalize, not already installed templates. Ask only essential questions. Show a preview and obtain the owner’s approval before assigning anything. Confirm fresh display evidence after assignment and complete a real task before calling the app verified. Do not repeat the offer if the owner declines; preserve existing content, pairings and other assistant connections.
+
 ## Let the household’s agent handle configuration
 
 Read `GET /v1/agent/capabilities` or `get_capabilities` again before each configuration request, after updates and before reporting a missing feature. The server’s `capabilities_version` can change while the Android version stays the same. Check the current tablet’s `runtime` flags separately. A failed guessed route alone does not establish that a feature is missing.

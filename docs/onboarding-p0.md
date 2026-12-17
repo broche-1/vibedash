@@ -1,6 +1,6 @@
 # Onboarding P0: QR pairing and health narration
 
-Status: implemented locally; not released or physically qualified. P1–P3 have not started. This report separates P0 checks from the full brief’s acceptance tests, which depend on later phases.
+Status: P0 backend deployed and verified live on December 17 at merged commit `88933533e12804de9692ef31763e8bf195f67a6a` (PR #25). The Lenovo has the matching-signed 0.3.7 candidate; the phone pairing walkthrough is pending. P1–P3 have not started. This report separates P0 checks from the full brief’s acceptance tests, which depend on later phases.
 
 ## Current architecture and changes
 
@@ -52,7 +52,7 @@ These are observations, not fabricated outcomes: phone link opening approximates
 - Browser with synthetic data: QR link → Living room → Pair tablet succeeded with no typed code. Expired/consumed QR showed a recovery sentence. Room/custom controls worked. At 390 × 844, document width and content width were both 390px. No console errors were observed. Real sign-in redirects are covered by wire-level tests; real Google sign-in and geolocation permission were not exercised in the browser.
 - QR-versus-fallback concurrency, expiry, replay, persisted throttling, context validation, existing account isolation, old pairing behavior and first-display measurement are covered by backend tests.
 - Android build/unit/lint: **passed on December 17**. Restored JDK 17, Gradle 8.11.1 (official checksum verified), Android API 36/build-tools 35.0.0 and ADB into `/tmp/wonderframed-onboarding-toolchain`. `:app:testDebugUnitTest :app:assembleDebug :app:lintDebug` succeeded with the production registry origin configured. All 12 unit tests passed; lint reported 23 warnings, 1 hint and no errors. The debug APK was not installed on the household tablet. Release candidate 0.3.7 (version code 11) subsequently passed all 12 release unit tests, `assembleRelease`, and vital release lint. Its signer was verified against the Lenovo’s installed APK before an in-place USB installation succeeded. The Android package retains its original December 11 first-install timestamp. The candidate is local and not a published GitHub release.
-- Fresh physical tablet plus phone: **not run**. The owner selected the Lenovo and a different Gmail account for the fresh-account walkthrough. The Lenovo TB310FU was subsequently connected over USB: Android 13, WebView 159.0.8154.58, originally Wonderframed 0.3.5. The matching-signed 0.3.7 candidate installed successfully and its physical pairing screen rendered. Actual phone QR decoding, room selection, Home arrival and scan-to-wall timing still require the backend rollout and the owner’s phone. Existing household tablets must retain their pairings and content.
+- Fresh physical tablet plus phone: **not run**. The owner selected the Lenovo and a different Gmail account for the fresh-account walkthrough. The Lenovo TB310FU was subsequently connected over USB: Android 13, WebView 159.0.8154.58, originally Wonderframed 0.3.5. The matching-signed 0.3.7 candidate installed successfully and its physical pairing screen rendered. After the backend rollout, the physical screen’s QR was decoded with ZXing and verified to contain the correct production HTTPS portal and new 43-character credential, without printing the token. Room selection, Home arrival and scan-to-wall timing still require the owner’s phone walkthrough. Existing household tablets must retain their pairings and content.
 - Physical Wi-Fi interruption mid-publish: **not run**. Backend offline-heartbeat simulation passes; this is not a radio interruption test.
 
 ## Full brief acceptance status
@@ -66,4 +66,15 @@ These are observations, not fabricated outcomes: phone link opening approximates
 | 5. Access continues through day 31 | NOT IMPLEMENTED; P2 |
 | 6. Undocumented capability fails CI | NOT IMPLEMENTED; P2 |
 
-Release gate: roll out the backend changes, then run the fresh-device/phone P0 walkthrough on the updated Lenovo. P0 has not shipped; later phases remain pending the requested phase gate.
+Remaining phase gate: run the fresh-device/phone P0 walkthrough on the updated Lenovo and the physical Wi-Fi interruption check. Render reports the exact merged commit as Live; public health and new room-selection/scan JavaScript checks passed. The Android candidate remains local, not a public updater release. Later phases remain pending the requested phase gate.
+
+
+## December 17 feedback refinement
+
+The owner’s screenshots show successful phone pairing and Muse’s verified read of the new Living room tablet on Home. The owner also reported a repeat sign-in losing the code; a restart allowed retesting, so the original Safari cause is not confirmed.
+
+The follow-up separates a green code-received confirmation from a two-step room/pair flow. Room buttons fill the name and scroll/focus the prominent pairing action. Renaming is secondary and explicitly available later; custom naming and optional location remain available. Pairing context is reapplied on fragment changes and restored pages, and a fresh QR clears stale invitation/OAuth-return fields. This hardens repeat navigation without retaining pairing secrets in browser storage.
+
+Registered Muse connections now receive a dedicated handoff with the actual configured Client ID and explicit Add → Client ID → Add → confirm → owner approval instructions. The consent page is shorter, retaining full permission, expiry and revocation disclosures. An unambiguous unexpired owner-scoped Muse setup request preselects its tablet; multiple possible targets require a choice. OAuth and ownership checks are unchanged. Empty-device reads return starter suggestions and preview/approval guidance so direct REST agents also receive the first-screen handoff. Suggestions are not installed templates or authorization to publish.
+
+Validation: 120 backend tests passed, including target preselection, expired/foreign/ambiguous hints, configured Client ID handoff and first-screen guidance. A 390px browser walkthrough verified the green confirmation, room → focused Pair tablet action, custom-name focus, repeat fragment replacement, successful pairing, Muse instructions and Living room preselection with Kitchen also owned. No horizontal overflow or console errors were observed. Actual Muse response to the new handoff still needs the owner’s end-to-end retest.

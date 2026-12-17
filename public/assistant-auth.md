@@ -38,7 +38,7 @@ Use the **registry origin from the household's setup link**, not the public docu
 3. Wonderframed shows the assistant's registered name, lets the owner choose one tablet they already manage, and explains the full permission. The owner explicitly allows or cancels. The connector must verify returned state and issuer (`iss`).
 4. The connector exchanges the short-lived code using a form-encoded POST with `grant_type=authorization_code`, `client_id`, identical `redirect_uri`, `code`, and `code_verifier`. Codes expire after two minutes and can be exchanged once.
 5. The token response contains `access_token`, `token_type=Bearer`, `expires_in=2592000`, and `scope=tablet:manage`. The connector stores the token in its secure vault. No refresh-token grant is provided; reconnect after 30 days. Never expose the token to chat.
-6. Verify access using `GET /v1/agent/device`. Report the returned tablet name. Only then ask what the household would like to create.
+6. Verify access using `GET /v1/agent/device`. Report the returned tablet name. If the device response includes `onboarding.needs_first_screen`, immediately offer two relevant starter dashboard ideas and ask which to try. Follow `onboarding.next_action`; read the agent guide, show a preview and obtain approval before assigning any content. Otherwise ask what the household would like to change.
 
 `tablet:manage` grants the existing full tablet agent permission: read status and private content, publish/assign content, configure tiles and protection, and manage household access. It is not read-only. Treat this as full access to the selected tablet. There is no access to other tablets through this token.
 

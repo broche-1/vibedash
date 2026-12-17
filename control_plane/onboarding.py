@@ -114,6 +114,28 @@ def metrics(db):
             'limitations': 'Scan starts when the phone opens the link. First display is a tablet heartbeat, not task verification. Approval submissions count server requests, not every physical tap. Account and location permission taps are not counted. Legacy QR scans using short codes count with fallback entries. Template and agent funnel metrics require later phases; day-7 observations are not proof of continuous display.'}
 
 
+
+
+def first_screen(db, device_id):
+    """Agent guidance only: suggestions never assign content or confer consent."""
+    device = db.execute('SELECT url FROM devices WHERE id=?', (device_id,)).fetchone()
+    if not device or device[0]:
+        return None
+    if db.execute('SELECT 1 FROM deployments WHERE device_id=? AND status!="deleted" LIMIT 1', (device_id,)).fetchone():
+        return None
+    return {
+        'needs_first_screen': True,
+        'next_action': 'After verifying the tablet identity and connection, proactively offer two relevant starter dashboard ideas. Ask which one to try; do not stop at a connected message or ask an empty what-now question. Read the agent guide, ask only essential questions, preview the chosen idea and obtain approval before assigning. Confirm fresh display evidence afterward. Do not repeat the offer if the owner declines.',
+        'starters': [
+            {'title': 'Family Dashboard', 'description': 'Today’s plans, dinner and reminders', 'brief_url': 'https://vibedash-phi.vercel.app/starter-briefs/family.md'},
+            {'title': 'Family Arcade', 'description': 'Simple touch games to try together', 'brief_url': 'https://vibedash-phi.vercel.app/starter-briefs/arcade.md'},
+            {'title': 'Living Portrait', 'description': 'A chosen photo or subtle artwork loop', 'brief_url': 'https://vibedash-phi.vercel.app/starter-briefs/portrait.md'},
+        ],
+        'guide_url': 'https://vibedash-phi.vercel.app/agent-guide',
+        'publishing_requires_owner_approval': True,
+    }
+
+
 if __name__ == '__main__':
     import argparse
     import json
