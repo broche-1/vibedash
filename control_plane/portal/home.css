@@ -181,3 +181,8 @@ select { width: 100%; min-height: 2.75rem; padding: .55rem .75rem; border: 1px s
   .section-heading { align-items: baseline; }
 }
 @media (max-width: 350px) { .experience-grid { grid-template-columns: 1fr; } }
+
+.room-picker { border: 0; padding: 0; display: flex; flex-wrap: wrap; gap: .6rem; margin: 1rem 0; }
+.room-picker legend { margin-bottom: .6rem; font-weight: 600; }
+.room-picker button { min-height: 3rem; padding: .8rem 1rem; }
+.room-picker button[aria-pressed="true"] { outline: 3px solid #468971; outline-offset: 2px; }
