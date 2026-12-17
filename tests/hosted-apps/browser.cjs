@@ -97,5 +97,6 @@ const {chromium} = require('playwright');
     console.log('PASS: OAuth approval navigates through HTTP 303 to the registered cross-origin callback under the real CSP.');
 
     console.log('PASS: owner preview and standalone launch; live refresh; stale-data retention; opaque storage/cookies; parent isolation; credential omission; POST/header/redirect/host/tampering/beacon/resource blocking; bounded response size and concurrency; private render/API probe and forged-message rejection.');
+    await require('../starter-setup/browser.cjs')(browser);
   } finally { await browser.close(); }
 })().catch(error=>{console.error(error);process.exit(1);});

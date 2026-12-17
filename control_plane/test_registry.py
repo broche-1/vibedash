@@ -558,7 +558,10 @@ class RegistryPairingTest(unittest.TestCase):
             cookie = sign_in(subject, pairing["code"])
             csrf = csrf_for(cookie)
             claim = {"csrf": csrf, "device": "Kitchen", "code": pairing["code"]}
-            status, _, body = self.http("POST", "/portal/claim", form=claim, cookie=cookie)
+            status, headers, body = self.http("POST", "/portal/claim", form=claim, cookie=cookie)
+            self.assertEqual(status, 303)
+            location = re.search(rb'Location: ([^\r\n]+)', headers).group(1).decode()
+            status, _, body = self.http("GET", location, cookie=cookie)
             self.assertEqual(status, 200)
             self.assertIn(b"Kitchen paired", body)
             identifier = re.search(rb'name="device" value="([a-f0-9]{32})"', body).group(1).decode()
