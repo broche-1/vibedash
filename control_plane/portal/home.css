@@ -186,3 +186,20 @@ select { width: 100%; min-height: 2.75rem; padding: .55rem .75rem; border: 1px s
 .room-picker legend { margin-bottom: .6rem; font-weight: 600; }
 .room-picker button { min-height: 3rem; padding: .8rem 1rem; }
 .room-picker button[aria-pressed="true"] { outline: 3px solid #468971; outline-offset: 2px; }
+
+.scan-confirmation { display:flex; align-items:center; gap:.8rem; background:#e5f4ea; color:#164f35; border:1px solid #9cc8ad; border-radius:.8rem; padding:1rem; }
+.scan-icon { display:grid; place-items:center; flex-shrink:0; width:2rem; height:2rem; border-radius:50%; background:#216543; color:white; font-size:1.3rem; font-weight:800; }
+.scan-confirmation p { font-size:.92rem; margin-top:.15rem; }
+.scan-error { background:#fff0e7; color:#692a16; border-color:#be7353; }
+.scan-error .scan-icon { background:#692a16; }
+.setup-step { margin-top:.8rem; color:#21543f; font-weight:700; }
+.room-picker legend { font-size:1.35rem; }
+.pair-next { display:grid; gap:.85rem; scroll-margin-block:1.5rem; }
+.pair-next details { font-size:.95rem; }
+.pair-primary { width:100%; min-height:3.5rem; font-size:1.15rem; font-weight:700; }
+.pair-primary.is-next { box-shadow:0 0 0 4px #c5dfce; }
+.connection-flow { max-width:38rem; }
+.connection-flow .intro { display:grid; gap:.65rem; margin:1.4rem 0; }
+.connection-card { display:grid; gap:1rem; padding:1.3rem; margin:1.2rem 0; border:1px solid #d7e0d5; border-radius:1rem; background:white; }
+.connection-card textarea { width:100%; margin-top:.7rem; font:inherit; }
+.connection-steps { margin:0; padding-left:1.4rem; display:grid; gap:1rem; }

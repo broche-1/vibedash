@@ -968,6 +968,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     owner = db.execute("SELECT name FROM device_owners WHERE device_id = ?", (row[0],)).fetchone()
                     status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0]),
                                             "health": device_health(db, row[0], int(time.time())),
+                                            **({"onboarding": guide} if (guide := onboarding.first_screen(db, row[0])) else {}),
                                             "launcher": launcher.manifest(db, row[0]), "capabilities": self.app_capabilities(), "runtime": interactive.runtime(db, row[0]),
                                             **({"device_name": owner[0]} if owner else {})}
                 elif self.path == "/v1/agent/deployments":
@@ -1270,6 +1271,18 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                              '<p>You do not need to create a connector or copy a setup code.</p></section>')
                 template = Template((portal_files / "dots-connect.html").read_text(encoding="utf-8"))
                 self.send_body(status, "text/html; charset=utf-8", template.substitute(device=escape(connection.device_name), steps=steps).encode())
+                return
+            if connection.provider == 'muse' and (client_id := assistant_oauth.provider_client('muse')):
+                prompt = (
+                    f'Connect Muse to my Wonderframed tablet “{connection.device_name}” (device ID {connection.device_id}) at {self.app_origin}. '
+                    f'Use your secure OAuth connector with registered Client ID {client_id}; explain that I tap Add, enter {client_id} in Client ID, tap Add and confirm, then approve the named tablet on Wonderframed. '
+                    'Use authorization code with S256 PKCE and your secure credential store. Do not ask me to paste credentials into chat or use the legacy setup-code flow. '
+                    'After connecting, call GET /v1/agent/device and refresh capabilities. Verify the exact device ID and name above; stop on a mismatch and preserve all other connections. '
+                    'Confirm success simply, without OAuth jargon or device IDs unless there is a problem. If this tablet needs its first screen, follow the onboarding guidance returned by the device API: proactively suggest two suitable Wonderframed starters, such as Family Dashboard or Family Arcade, and ask which I want to try. '
+                    'Read https://vibedash-phi.vercel.app/agent-guide before building. Ask only essential questions, show a preview and obtain approval before publishing or changing settings. Connecting alone is not permission to publish.'
+                )
+                template = Template((portal_files / 'muse-connect.html').read_text())
+                self.send_body(status, 'text/html; charset=utf-8', template.substitute(device=escape(connection.device_name), client_id=escape(client_id), launch=launch_link, prompt=escape(prompt)).encode())
                 return
             share = google_signin.origin.rstrip("/") + f"/v1/connect/{identifier}"
             prompt = ("Please connect to my Wonderframed tablet. First read the provider's authentication documentation: "

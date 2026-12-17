@@ -132,6 +132,28 @@ def clients():
     return configured
 
 
+def provider_client(provider):
+    registered = clients()
+    if provider in registered:
+        return provider
+    matches = [identifier for identifier, client in registered.items() if client['name'].casefold() == provider.casefold()]
+    return matches[0] if len(matches) == 1 else None
+
+
+def preferred_tablet(db, subject, client_id, rows):
+    # A recent explicit setup request is a hint, never authorization. Ownership is
+    # checked in this join and checked again when the consent form is submitted.
+    provider = 'muse' if provider_client('muse') == client_id else None
+    if provider:
+        targets = db.execute("""SELECT DISTINCT c.device_id FROM assistant_connections c
+            JOIN device_owners o ON o.device_id=c.device_id
+            WHERE o.subject=? AND c.provider=? AND c.expires_at>? AND c.approved=0""",
+            (subject, provider, int(time.time()))).fetchall()
+        if len(targets) == 1:
+            return targets[0][0]
+    return rows[0][0] if len(rows) == 1 else None
+
+
 def authorization(params, resource=None):
     client = client_for(params.get('client_id'))
     if not client or params.get('redirect_uri') not in client['redirect_uris']:
@@ -254,12 +276,24 @@ class HandlerMixin:
                 self.redirect(callback + separator + urlencode({'code': code, 'state': params['state'], 'iss': self.app_origin}))
                 return True
             rows = db.execute('SELECT device_id,name FROM device_owners WHERE subject=?', (account.subject,)).fetchall()
+            preferred = preferred_tablet(db, account.subject, params['client_id'], rows)
         hidden = ''.join(f'<input type="hidden" name="{key}" value="{escape(params[key], quote=True)}">' for key in
             ('client_id', 'redirect_uri', 'response_type', 'scope', 'state', 'code_challenge', 'code_challenge_method'))
         if params.get('resource'):
             hidden += '<input type="hidden" name="resource" value="' + escape(params['resource'], quote=True) + '">'
-        options = ''.join(f'<option value="{escape(device, quote=True)}">{escape(name)}</option>' for device, name in rows)
-        self.household_page(f'<h1>Connect {escape(client["name"])}</h1><p>Returning to <strong>{escape(urlsplit(params["redirect_uri"]).hostname)}</strong>.</p><p>Choose the tablet this assistant may manage. It can read tablet status, replace content, change tile protection, and manage household access. Approve only an assistant you trust with full tablet access.</p><p>Your existing tablet pairing and saved content stay in place. Access expires after 30 days; you can revoke it under Access &amp; removal.</p><p>After approval, your assistant must confirm that it connected. If no confirmation appears, return to the tablet portal to check the connection attempt.</p><form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{account.csrf}"><label>Tablet <select name="device">{options}</select></label><button name="decision" value="approve">Allow tablet access</button><button name="decision" value="deny">Cancel</button></form>', form_redirect=params['redirect_uri'])
+        options = ('<option value="" disabled selected>Choose your tablet</option>' if not preferred else '')
+        options += ''.join(f'<option value="{escape(device, quote=True)}"' + (' selected' if device == preferred else '') + f'>{escape(name)}</option>' for device, name in rows)
+        self.household_page(
+            f'<p class="eyebrow">One last step</p><h1>Connect {escape(client["name"])}</h1>'
+            '<p>Let your assistant create and manage screens on this tablet.</p>'
+            f'<form method="post" action="/oauth/authorize">{hidden}<input type="hidden" name="csrf" value="{account.csrf}">'
+            f'<label>Tablet <select name="device" required>{options}</select></label>'
+            '<p><strong>This gives full tablet access:</strong> read tablet content, publish dashboards, switch screens, change protection and manage household access.</p>'
+            '<button name="decision" value="approve">Allow tablet access</button><button name="decision" value="deny" formnovalidate>Cancel</button></form>'
+            f'<p>After approval, return to <strong>{escape(client["name"])}</strong> to finish connecting and choose a starter dashboard.</p>'
+            '<details><summary>Access details</summary><p>Your pairing and saved content stay in place. Access expires after 30 days. Revoke access in the tablet portal under Access &amp; removal.</p>'
+            f'<p>Returning securely to <strong>{escape(urlsplit(params["redirect_uri"]).hostname)}</strong>. Approval alone does not confirm connection; your assistant verifies it next.</p></details>',
+            form_redirect=params['redirect_uri'])
         return True
 
 
