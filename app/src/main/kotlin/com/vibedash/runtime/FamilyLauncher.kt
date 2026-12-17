@@ -148,7 +148,7 @@ internal class FamilyLauncher(private val activity: Activity, private val key: S
                 })
             })
             val visible = items.filter { !it.getBoolean("hidden") }
-            if (visible.isEmpty()) addView(TextView(activity).apply { text = "Ask your agent to add an experience to Home."; textSize = 20f; setTextColor(Color.DKGRAY) })
+            if (visible.isEmpty()) addView(TextView(activity).apply { text = "Your tablet is paired. Scan Portal QR with your phone, then connect your assistant to create your first screen."; textSize = 20f; setTextColor(Color.DKGRAY) })
             val width = resources.configuration.screenWidthDp
             val columns = minOf(visible.size.coerceAtLeast(1), (width / 230).coerceIn(1,4))
             val height = dp(((width - 48) / columns - 20).coerceIn(120, 520) * 9 / 16)

@@ -74,7 +74,7 @@ def device_card(handler, db, account, info):
     body = f'''<article class="tablet-overview" data-tablet="{esc(name)}">
       <header class="tablet-heading"><div><p class="eyebrow">Your tablet</p><h1>{esc(name)}</h1></div>
       <span class="connection {health['status']}"><i aria-hidden="true"></i>{status}</span></header>
-      <p class="check-in">{age(health)}</p>
+      <p class="check-in">{esc(health.get('status_message', age(health)))}</p>
       <section class="screen-summary" aria-label="Tablet screen"><div class="screen-copy"><span class="eyebrow">{'Now' if online else 'Tablet status'}</span>
       <h2>{esc(state)}</h2><p>{esc(detail)}</p></div>'''
     # Only embed previews whose existing private route authorizes the displayed release.
@@ -95,7 +95,7 @@ def device_card(handler, db, account, info):
         recovery_hint = ' or review recovery below' if previous else ''
         body += f'<aside class="update-notice" role="status"><strong>The latest update couldn’t open</strong><p>{kept} Ask your assistant to check the update{recovery_hint}.</p></aside>'
     elif current and current['status'] == 'pending':
-        body += '<p class="update-pending">A new version is waiting to be opened on the tablet.</p>'
+        body += '<p class="update-pending">' + esc(current['status_message']) + '</p>'
     if account.subject is not None:
         if has_agent:
             assistant = agent_connect.PROVIDERS[provider][0] if provider else 'Your assistant'
@@ -170,7 +170,7 @@ def device_card(handler, db, account, info):
         import json
         r=json.loads(runtime[0]);body += f'<p>Wonderframed {esc(r.get("vibedash_version","unknown"))} · Android API {r.get("android_sdk","unknown")} · WebView {esc(r.get("webview_version","unknown"))}</p>'
     body += f'<p>Tablet ID: <code>{esc(device_id)}</code></p>'
-    if current: body += f'<p>Latest deployment: {esc(current["status"])} · <code>{esc(current["id"])}</code></p><p>Assigned source: <code>{esc(current["url"])}</code></p>'
+    if current: body += f'<p>Latest deployment: {esc(current["status_message"])} · <code>{esc(current["id"])}</code></p><p>Assigned source: <code>{esc(current["url"])}</code></p>'
     if reported: body += f'<p>Last reported source: <code>{esc(reported["url"])}</code></p>'
     body += '</div></details>'
     if account.subject is not None:

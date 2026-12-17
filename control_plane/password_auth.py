@@ -9,9 +9,9 @@ from threading import BoundedSemaphore
 from urllib.parse import parse_qs, urlsplit
 
 if __package__:
-    from . import portal_auth, assistant_oauth
+    from . import portal_auth, assistant_oauth, onboarding
 else:
-    import portal_auth, assistant_oauth
+    import portal_auth, assistant_oauth, onboarding
 
 COOKIE = '__Host-wonderframed-account-form'
 PASSWORD_WORKERS = BoundedSemaphore(2)
@@ -51,8 +51,8 @@ def destination(form, origin):
     invite = form.get('invite', '')
     if re.fullmatch(r'[A-Za-z0-9_-]{43}', invite):
         return '/portal/join#invite=' + invite
-    code = form.get('code', '').strip().upper()
-    return '/portal#code=' + code if re.fullmatch(r'[A-F0-9]{8}', code) else '/portal'
+    code = onboarding.normalize(form.get('code', ''))
+    return '/portal#code=' + code if onboarding.valid_code(code) else '/portal'
 
 
 def submit(handler, template):

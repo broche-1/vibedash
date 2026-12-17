@@ -18,9 +18,10 @@ from string import Template
 from tempfile import TemporaryFile
 import time
 try:
-    from . import reviewer, password_auth
+    from . import reviewer, password_auth, onboarding
 except ImportError:
     import reviewer
+    import onboarding
     import password_auth
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
@@ -154,6 +155,7 @@ def connect(path):
                 PRIMARY KEY (device_id, id)
             )
         """)
+        onboarding.initialize(db)
         password_auth.initialize(db)
         agent_connect.initialize(db)
         media.initialize(db)
@@ -188,10 +190,7 @@ def app_url(value):
 
 def claim_device(db, code, device_id):
     db.execute("BEGIN IMMEDIATE")
-    pairing = db.execute(
-        "SELECT token_hash FROM pairings WHERE code = ? AND expires_at > ?",
-        (code.upper(), int(time.time())),
-    ).fetchone()
+    pairing = onboarding.resolve(db, code)
     if pairing is None:
         raise ValueError("Pairing code is invalid or expired.")
     try:
@@ -264,6 +263,7 @@ def deployment_records(db, device_id, deployment_id=None, limit=1):
     """, (device_id, device_id, deployment_id, deployment_id, limit)).fetchall()
     return [
         {"id": identifier, "url": url, "status": status, "current": bool(current),
+         "status_message": progress.deployment_message(db, device_id, identifier, status, reason),
          "readiness": progress.describe(db, device_id, identifier),
          "device": progress.observation(db, device_id),
          **({"rollback_of": target} if target else {}),
@@ -315,6 +315,7 @@ def record_heartbeat(db, device_id, displayed, now):
         # A visible-page heartbeat repairs lost acknowledgements from older runtimes too.
         db.execute("UPDATE deployments SET status='active' WHERE device_id=? AND id=? AND status IN ('pending','superseded')",(device_id,displayed))
         progress.record(db,device_id,displayed,'displayed')
+    onboarding.displayed(db, device_id, displayed, now)
     db.execute("""
         INSERT INTO device_heartbeats (device_id, last_seen, displayed_id) VALUES (?, ?, ?)
         ON CONFLICT(device_id) DO UPDATE
@@ -326,12 +327,13 @@ def device_health(db, device_id, now):
     row = db.execute("SELECT last_seen, displayed_id FROM device_heartbeats WHERE device_id = ?",
                      (device_id,)).fetchone()
     if row is None:
-        return {"status": "unknown", "last_seen": None, "displayed": None}
+        return {**progress.observation(db, device_id, now), "displayed": None}
     last_seen, displayed_id = row
     return {
         "status": "online" if now - last_seen < DEVICE_ONLINE_SECONDS else "offline",
         "last_seen": datetime.fromtimestamp(last_seen, timezone.utc).isoformat(),
         "surface": progress.observation(db, device_id, now)["surface"],
+        "status_message": progress.observation(db, device_id, now)["status_message"],
         "displayed": deployment(db, device_id, displayed_id) if displayed_id else None,
     }
 
@@ -354,7 +356,7 @@ def revoke_agent_credentials(db, device_id):
 def unpair_device(db, device_id):
     db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
     revoke_agent_credentials(db, device_id)
-    for table in ("agent_feedback", "deployment_observations", "deployment_api_observations", "device_surfaces", "deployment_kinds", "assistant_oauth_attempts"):
+    for table in ("agent_feedback", "deployment_observations", "deployment_api_observations", "device_surfaces", "deployment_kinds", "assistant_oauth_attempts", "device_setup"):
         db.execute(f"DELETE FROM {table} WHERE device_id=?", (device_id,))
     db.execute("DELETE FROM launcher_commands WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM launcher_items WHERE device_id = ?", (device_id,))
@@ -577,6 +579,24 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             self.send_error(501)
 
         def do_POST(self):
+            if self.path == '/v1/onboarding/scan':
+                try:
+                    form = self.portal_form(max_fields=1)
+                    code = form.get('code', '')
+                    with closing(connect(path)) as db, db:
+                        db.execute('BEGIN IMMEDIATE')
+                        if not onboarding.allow_attempt(db, 'scan', self.client_address[0]):
+                            self.send_json(429, {'error': 'Too many scans. Wait ten minutes and scan the tablet again.'})
+                            return
+                        pairing = onboarding.resolve(db, code) if len(code) == 43 else None
+                        if not pairing:
+                            self.send_json(410, {'error': 'QR code expired or already used. Scan the current code on your tablet.'})
+                            return
+                        db.execute('INSERT OR IGNORE INTO onboarding_scans VALUES (?,?)', (pairing[0], int(time.time())))
+                    self.send_json(200, {'status_message': 'QR scanned. Sign in, then choose a room to pair your tablet.'})
+                except (ValueError, UnicodeError):
+                    self.send_error(400)
+                return
             if urlsplit(self.path).path == '/v1/agent/device':
                 return self.device_write_hint()
             if review_login and self.path == '/review/login':
@@ -660,6 +680,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         status, payload = 201, {"code": code}
                     else:
                         status, payload = 503, {"error": "Retry pairing"}
+                if status in (200, 201) and payload.get("code"):
+                    payload["pairing_token"] = onboarding.qr_token(db, token, payload["code"], digest)
+                    payload["expires_at"] = progress.iso(db.execute("SELECT expires_at FROM pairings WHERE token_hash=?", (digest,)).fetchone()[0])
+                    payload["status_message"] = "Scan the QR code with your phone to name and pair this tablet."
             self.send_json(status, payload)
 
         def do_GET(self):
@@ -771,6 +795,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     if row:
                         desired = deployment(db, row[0])
                         interactive.record_runtime(db, row[0], self.headers.get("X-VibeDash-Runtime"))
+                        if (not row[1] and db.execute('SELECT 1 FROM device_setup WHERE device_id=? AND home_initialized=0', (row[0],)).fetchone()
+                                and (interactive.runtime(db, row[0]) or {}).get('launcher_v1') and not launcher.settings(db, row[0])[0]):
+                            self.launcher_enable(db, row[0])
+                            db.execute('UPDATE device_setup SET home_initialized=1 WHERE device_id=?', (row[0],))
                         if heartbeat:
                             received = self.headers.get('X-Wonderframed-Switch')
                             if received:
@@ -1010,6 +1038,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 super().send_error(code,message,explain)
 
         def send_json(self, status, payload):
+            if isinstance(payload, dict) and 'error' in payload:
+                payload = {**payload, 'status_message': payload.get('status_message', payload['error'])}
             self.send_body(status, "application/json", json.dumps(payload).encode("utf-8"))
 
         def send_body(self, status, content_type, body, *, google_login=False, dashboard=False, preview=False, form_redirect=None, cookies=(), referrer_policy="no-referrer"):
@@ -1042,7 +1072,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 policy += "img-src data:; form-action 'none';"
             else:
                 policy = policy.replace("style-src 'unsafe-inline'", "style-src 'self' 'unsafe-inline'")
-                policy += f"manifest-src 'self'; script-src 'self'; frame-src 'self'; img-src 'self'; media-src 'self'; form-action {form_action};"
+                policy += f"connect-src 'self'; manifest-src 'self'; script-src 'self'; frame-src 'self'; img-src 'self'; media-src 'self'; form-action {form_action};"
             if hosting.origin and not (preview or dashboard):
                 policy = policy.replace("frame-src 'self'", "frame-src 'self' " + hosting.origin)
             self.send_header("Content-Security-Policy", policy)
@@ -1294,8 +1324,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             except ValueError:
                 self.send_error(400)
                 return
-            pairing_code = form.get("code", "").strip().upper()
-            if not re.fullmatch(r"[0-9A-F]{8}", pairing_code):
+            pairing_code = onboarding.normalize(form.get("code", ""))
+            if not onboarding.valid_code(pairing_code):
                 pairing_code = None
             invitation = form.get("invite", "")
             if re.fullmatch(r"[A-Za-z0-9_-]{43}", invitation):
@@ -1362,7 +1392,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if account is None:
                 return
             try:
-                form = self.portal_form()
+                form = self.portal_form(max_fields=9)
             except ValueError:
                 self.send_error(400)
                 return
@@ -1378,6 +1408,16 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 return
 
             device_id = form.get("device", "")
+            if action == 'claim':
+                with closing(connect(path)) as db, db:
+                    db.execute('BEGIN IMMEDIATE')
+                    allowed = onboarding.allow_attempt(db, 'claim', self.client_address[0])
+                    pairing = onboarding.resolve(db, onboarding.normalize(form.get('code', ''))) if allowed else None
+                    if pairing:
+                        db.execute('INSERT INTO onboarding_approvals VALUES (?,1) ON CONFLICT(token_hash) DO UPDATE SET submissions=submissions+1', (pairing[0],))
+                if not allowed:
+                    self.portal_page(account, 'Too many pairing attempts. Wait ten minutes, then scan the current QR code.', status=429, add_tablet=True)
+                    return
             try:
                 with closing(connect(path)) as db, db:
                     if action == "claim":
@@ -1385,11 +1425,15 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         if not 1 <= len(name) <= 60 or not name.isprintable():
                             raise ValueError("Enter a device name between 1 and 60 characters.")
                         device_id = name if account.subject is None else secrets.token_hex(16)
-                        claim_device(db, form.get("code", "").strip(), device_id)
+                        code = onboarding.normalize(form.get("code", ""))
+                        settings = onboarding.context(form)
+                        claim_device(db, code, device_id)
+                        digest = db.execute("SELECT token_hash FROM devices WHERE id=?", (device_id,)).fetchone()[0]
+                        onboarding.paired(db, device_id, digest, code, settings)
                         if account.subject is not None:
                             db.execute("INSERT INTO device_owners VALUES (?, ?, ?)",
                                        (device_id, account.subject, name))
-                        message = (f"{name} paired. Next, choose your assistant below."
+                        message = (f"{name} paired. Your tablet will check in next. Connect your assistant below to create your first screen."
                                    if account.subject is not None else f"{name} paired.")
                     else:
                         db.execute("BEGIN IMMEDIATE")

@@ -24,7 +24,7 @@ internal class DeviceRegistry private constructor(
     @Volatile var launcherRevision: Int? = null
 
     sealed interface State {
-        data class Pairing(val code: String) : State
+        data class Pairing(val code: String, val qrToken: String? = null) : State
         data class Assigned(val url: Uri?, val deploymentId: String?, val launcherRevision: Int? = null, val hosted: Boolean = false) : State
         data object Unpaired : State
     }
@@ -34,8 +34,10 @@ internal class DeviceRegistry private constructor(
 
     fun portalLink(): String = base.resolve("/portal").toString()
 
+    private var pairingToken: String? = null
+
     fun pairingLink(code: String): String =
-        base.resolve("/portal#code=$code").toString()
+        base.resolve("/portal#code=${pairingToken ?: code}").toString()
 
     fun isManagedDashboard(url: Uri): Boolean {
         val path = url.encodedPath ?: return false
@@ -133,7 +135,8 @@ internal class DeviceRegistry private constructor(
             }
             val code = pairing.getString("code")
             require(code.matches(Regex("[0-9A-F]{8}")))
-            return State.Pairing(code)
+            pairingToken = pairing.optString("pairing_token").takeIf { it.matches(Regex("[A-Za-z0-9_-]{43}")) }
+            return State.Pairing(code, pairingToken)
         }
         return readAssignment(assignment)
     }

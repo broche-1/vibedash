@@ -264,3 +264,10 @@ Explain that the report will be shared with the Wonderframed operator and the ta
 `kind` is `suggestion`, `feature_request`, or `bug`; title is limited to 120 characters and details to 4,000 (request limit 24 KiB). Optional `deployment_id` must belong to this tablet. Basic Android/WebView/app versions are captured automatically; source, URLs, logs, saves, and API responses are not attached. A successful submit returns a report ID, not a delivery commitment or promised reply.
 
 Reuse the exact ID and payload for transient retries; accepted retries return the existing receipt. Changed content under an existing ID returns 409. Limits are 20 new reports per tablet in a rolling day, 200 stored reports per tablet, and 5,000 across the service. A feedback 429 means stop submitting and tell the owner; do not loop or create fresh IDs. Owners can review reports and update their review status through **Agent feedback** in the portal. Agents can read the latest 50 reports for their connected tablet. Feedback is removed from active storage when the tablet is unpaired; do not unpair merely to remove a report—use a support request instead.
+
+
+## Read status in words
+
+Device health, deployment records, readiness and launcher switch requests include an additive `status_message`. Use that sentence with `health.last_seen` to explain the reason and next step. Keep reading the existing status enums for control flow. Offline means no heartbeat for 60 seconds; “offline since” is the last reported check-in, not the exact moment Wi-Fi disconnected. An offline screen report describes the last known screen. A queued update will reach the tablet after reconnection; do not call it a failed publish solely because the tablet is offline.
+
+A deployment that opened previously may no longer be on screen. Confirm the latest online `health.displayed.id` or Home surface before saying it is showing now. Readiness messages describe observed stages, not task verification. A received switch can still need a native PIN unlock; never request the PIN in chat to complete the switch.

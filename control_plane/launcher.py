@@ -80,7 +80,10 @@ def manifest(db, device_id, private=False):
         remaining = command[3] - int(time.time())
         status = 'received' if command[4] else 'pending' if remaining > 0 else 'expired'
         if not private or status == 'pending':
-            result['switch'] = dict(id=command[0], target=command[2], status=status, seconds_left=max(0, remaining))
+            message = ('The tablet received the switch request. Verify the screen or complete any native PIN unlock.' if status == 'received' else
+                       'This switch request expired. Check the tablet connection before requesting another switch.' if status == 'expired' else
+                       'Switch requested. Waiting for the tablet to receive it; delivery expires in 60 seconds.')
+            result['switch'] = dict(id=command[0], target=command[2], status=status, status_message=message, seconds_left=max(0, remaining))
     if private:
         result['pin_verifier'] = {'salt': salt, 'digest': digest, 'iterations': PIN_ITERATIONS} if digest else None
     return result
