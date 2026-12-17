@@ -86,7 +86,10 @@ class PhoneFlowTests(unittest.TestCase):
         self.assertIn(b'data-room="Living room"', page)
         csrf = re.search(rb'name="csrf" value="([^"]+)"', page).group(1).decode()
         claim = {'csrf': csrf, 'code': qr, 'device': 'Living room', 'timezone': 'America/New_York', 'latitude': '42.36', 'longitude': '-71.06'}
-        status, _, page = self.http('POST', '/portal/claim', form=claim, cookie=cookie)
+        status, headers, page = self.http('POST', '/portal/claim', form=claim, cookie=cookie)
+        self.assertEqual(status, 303)
+        location = re.search(rb'Location: ([^\r\n]+)', headers).group(1).decode()
+        status, _, page = self.http('GET', location, cookie=cookie)
         self.assertEqual(status, 200)
         self.assertIn(b'Living room paired.', page)
         with closing(registry.connect(self.db)) as db, db:

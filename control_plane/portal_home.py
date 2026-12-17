@@ -97,6 +97,8 @@ def device_card(handler, db, account, info):
     elif current and current['status'] == 'pending':
         body += '<p class="update-pending">' + esc(current['status_message']) + '</p>'
     if account.subject is not None:
+        if not items:
+            body += '<section class="connection-card"><h2>Pick a first screen</h2><p>Try a game, a little learning, art, or a simple board. No extra accounts.</p><a class="button" href="/portal/setup?' + query + '">Choose a starter</a></section>'
         if has_agent:
             assistant = agent_connect.PROVIDERS[provider][0] if provider else 'Your assistant'
             launch = handler.assistant_launch(provider, 'Ask your assistant for a change') if provider else ''

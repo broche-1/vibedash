@@ -182,7 +182,7 @@ def record_runtime(db, device_id, value):
 def capabilities():
     return {
         # Bump when the agent contract changes, independently of Android releases.
-        'capabilities_version': 1,
+        'capabilities_version': 2,
         'discovery': 'Refresh GET /v1/agent/capabilities before configuration, after updates and before reporting a missing feature. Check runtime separately.',
         'household': {
             'endpoint': '/v1/agent/household', 'permissions': 'equal_parent_management',
@@ -245,9 +245,9 @@ class HandlerMixin:
 
     def app_capabilities(self):
         if __package__:
-            from . import feedback
+            from . import feedback, starter_setup
         else:
-            import feedback
+            import feedback, starter_setup
         return {
             **capabilities(),
             'rename_tablet': {
@@ -255,6 +255,7 @@ class HandlerMixin:
                 'required': ['device_id', 'current_name', 'new_name'], 'max_length': 60, 'shared': True,
             },
             'feedback': feedback.capabilities(),
+            'starter_screens': starter_setup.capabilities(),
             'deployment_observations': {
                 'version': 1, 'home': 'health.surface', 'stages': 'deployment.readiness',
                 'requires_runtime': '0.3.5', 'evidence': 'Transport/render observations do not attest task correctness.',

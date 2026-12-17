@@ -106,12 +106,15 @@ def metrics(db):
         import math
         return samples[max(0, math.ceil(fraction * len(samples)) - 1)] if samples else None
     total_approvals, day7 = db.execute('SELECT SUM(approval_submissions), COUNT(day7_displayed_at) FROM device_setup').fetchone()
-    return {'setups': len(rows), 'completed_first_display': len(samples),
+    picks = dict(db.execute('SELECT starter_key,COUNT(*) FROM starter_assignments GROUP BY starter_key'))
+    first_templates = db.execute('''SELECT COUNT(*) FROM device_setup s JOIN starter_assignments a
+        ON a.device_id=s.device_id AND a.deployment_id=s.first_deployment_id''').fetchone()[0]
+    return {'starter_pick_distribution': picks, 'first_displays_from_starters': first_templates, 'setups': len(rows), 'completed_first_display': len(samples),
             'scan_to_first_display_seconds': {'median': statistics.median(samples) if samples else None, 'p90': percentile(.9)},
             'fallback_rate': sum(method == 'code' for _, _, method, _ in rows) / len(rows) if rows else None,
             'pairing_approval_submissions_per_completed_pair': total_approvals / len(rows) if rows else None,
             'day7_first_tile_display_observations': day7,
-            'limitations': 'Scan starts when the phone opens the link. First display is a tablet heartbeat, not task verification. Approval submissions count server requests, not every physical tap. Account and location permission taps are not counted. Legacy QR scans using short codes count with fallback entries. Template and agent funnel metrics require later phases; day-7 observations are not proof of continuous display.'}
+            'limitations': 'Scan starts when the phone opens the link. First display is a tablet heartbeat, not task verification. Approval submissions count server requests, not every physical tap. Account and location permission taps are not counted. Legacy QR scans using short codes count with fallback entries. Starter picks count approved assignments, with retries deduplicated. Agent funnel metrics require later phases; day-7 observations are not proof of continuous display.'}
 
 
 
@@ -125,9 +128,9 @@ def first_screen(db, device_id):
         return None
     return {
         'needs_first_screen': True,
-        'next_action': 'After verifying the tablet identity and connection, proactively offer two relevant starter dashboard ideas. Ask which one to try; do not stop at a connected message or ask an empty what-now question. Read the agent guide, ask only essential questions, preview the chosen idea and obtain approval before assigning. Confirm fresh display evidence afterward. Do not repeat the offer if the owner declines.',
+        'next_action': 'After verifying the tablet identity and connection, proactively offer two relevant starter ideas that need no extra accounts, such as games, learning or art. Use calendar or other systems only if you already have authorized access; do not send the owner to link another account during setup. Ask which one to try; do not stop at a connected message or ask an empty what-now question. Read the agent guide, ask only essential questions, preview the chosen idea and obtain approval before assigning. Confirm fresh display evidence afterward. Do not repeat the offer if the owner declines.',
         'starters': [
-            {'title': 'Family Dashboard', 'description': 'Today’s plans, dinner and reminders', 'brief_url': 'https://vibedash-phi.vercel.app/starter-briefs/family.md'},
+            {'title': 'Today Board', 'description': 'Time, focus and simple local checklists; no calendar connection', 'brief_url': 'https://vibedash-phi.vercel.app/starter-briefs/family.md'},
             {'title': 'Family Arcade', 'description': 'Simple touch games to try together', 'brief_url': 'https://vibedash-phi.vercel.app/starter-briefs/arcade.md'},
             {'title': 'Living Portrait', 'description': 'A chosen photo or subtle artwork loop', 'brief_url': 'https://vibedash-phi.vercel.app/starter-briefs/portrait.md'},
         ],

@@ -18,10 +18,11 @@ from string import Template
 from tempfile import TemporaryFile
 import time
 try:
-    from . import reviewer, password_auth, onboarding
+    from . import reviewer, password_auth, onboarding, starter_setup
 except ImportError:
     import reviewer
     import onboarding
+    import starter_setup
     import password_auth
 from urllib.parse import parse_qs, urlencode, urlsplit
 from urllib.error import URLError
@@ -166,6 +167,7 @@ def connect(path):
         launcher.initialize(db)
         household.initialize(db)
         assistant_oauth.initialize(db)
+        starter_setup.initialize(db)
     return db
 
 
@@ -316,6 +318,7 @@ def record_heartbeat(db, device_id, displayed, now):
         db.execute("UPDATE deployments SET status='active' WHERE device_id=? AND id=? AND status IN ('pending','superseded')",(device_id,displayed))
         progress.record(db,device_id,displayed,'displayed')
     onboarding.displayed(db, device_id, displayed, now)
+    starter_setup.record_displayed(db, device_id, displayed, now)
     db.execute("""
         INSERT INTO device_heartbeats (device_id, last_seen, displayed_id) VALUES (?, ?, ?)
         ON CONFLICT(device_id) DO UPDATE
@@ -356,7 +359,7 @@ def revoke_agent_credentials(db, device_id):
 def unpair_device(db, device_id):
     db.execute("INSERT INTO revoked_devices SELECT token_hash FROM devices WHERE id = ?", (device_id,))
     revoke_agent_credentials(db, device_id)
-    for table in ("agent_feedback", "deployment_observations", "deployment_api_observations", "device_surfaces", "deployment_kinds", "assistant_oauth_attempts", "device_setup"):
+    for table in ("agent_feedback", "deployment_observations", "deployment_api_observations", "device_surfaces", "deployment_kinds", "assistant_oauth_attempts", "device_setup", "starter_candidates", "starter_assignments"):
         db.execute(f"DELETE FROM {table} WHERE device_id=?", (device_id,))
     db.execute("DELETE FROM launcher_commands WHERE device_id = ?", (device_id,))
     db.execute("DELETE FROM launcher_items WHERE device_id = ?", (device_id,))
@@ -397,7 +400,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
     portal_files = Path(__file__).with_name("portal")
     expected_login = f"operator:{portal_password}".encode("utf-8")
 
-    class Handler(feedback.HandlerMixin, mcp_server.HandlerMixin, assistant_oauth.HandlerMixin, household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
+    class Handler(starter_setup.HandlerMixin, feedback.HandlerMixin, mcp_server.HandlerMixin, assistant_oauth.HandlerMixin, household.HandlerMixin, launcher.HandlerMixin, interactive.HandlerMixin, BaseHTTPRequestHandler):
         app_origin = google_signin.origin.rstrip("/") if google_signin else None
         hosted_config = hosting
         app_hash = staticmethod(token_hash)
@@ -611,6 +614,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if google_signin and self.path in ("/portal/signup", "/portal/password-login"):
                 password_auth.submit(self, (portal_files / "login.html").read_text())
                 return
+            if self.dispatch_starter_setup("POST"):
+                return
             if self.dispatch_feedback("POST"):
                 return
             if self.dispatch_mcp("POST"):
@@ -735,6 +740,8 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                 self.agent_request()
                 return
             route = urlsplit(self.path).path
+            if self.dispatch_starter_setup("GET"):
+                return
             if google_signin and route == "/portal/starters":
                 self.dashboard_starters()
                 return
@@ -752,7 +759,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                         (portal_files.parent.parent / "public" / route.lstrip("/"))).read_bytes()
                 self.send_body(200, brand_assets[route], body)
                 return
-            assets = {"/portal/pair.js": "text/javascript", "/portal/starters.js": "text/javascript",
+            assets = {"/portal/setup.js": "text/javascript", "/portal/pair.js": "text/javascript", "/portal/starters.js": "text/javascript",
                       "/portal/home.css": "text/css", "/portal/overview.js": "text/javascript", "/portal/household.js": "text/javascript", "/portal/apps.js": "text/javascript"}
             if route in assets and (google_signin or portal_password is not None):
                 body = (portal_files / route.rsplit("/", 1)[1]).read_bytes()
@@ -805,6 +812,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                                 db.execute('UPDATE launcher_commands SET received=1 WHERE device_id=? AND command_id=? AND received=0', (row[0],received))
                             record_heartbeat(db, row[0], displayed, int(time.time()))
                             progress.surface(db, row[0], self.headers.get("X-Wonderframed-Surface"), displayed, self.headers.get("X-Wonderframed-Launcher-Revision"))
+                            starter_setup.ensure_open(self, db, row[0])
                     else:
                         revoked = db.execute("SELECT 1 FROM revoked_devices WHERE token_hash = ?",
                                              (token_hash(token),)).fetchone()
@@ -969,6 +977,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     status, payload = 200, {"device_id": row[0], "deployment": deployment(db, row[0]),
                                             "health": device_health(db, row[0], int(time.time())),
                                             **({"onboarding": guide} if (guide := onboarding.first_screen(db, row[0])) else {}),
+                                            **({"starter": selection} if (selection := starter_setup.latest(db, row[0])) else {}),
                                             "launcher": launcher.manifest(db, row[0]), "capabilities": self.app_capabilities(), "runtime": interactive.runtime(db, row[0]),
                                             **({"device_name": owner[0]} if owner else {})}
                 elif self.path == "/v1/agent/deployments":
@@ -1279,7 +1288,7 @@ def serve(path, host, port, portal_password=None, google_signin=None):
                     'Use authorization code with S256 PKCE and your secure credential store. Do not ask me to paste credentials into chat or use the legacy setup-code flow. '
                     'After connecting, call GET /v1/agent/device and refresh capabilities. Verify the exact device ID and name above; stop on a mismatch and preserve all other connections. '
                     'Confirm success simply, without OAuth jargon or device IDs unless there is a problem. If this tablet needs its first screen, follow the onboarding guidance returned by the device API: proactively suggest two suitable Wonderframed starters, such as Family Dashboard or Family Arcade, and ask which I want to try. '
-                    'Read https://vibedash-phi.vercel.app/agent-guide before building. Ask only essential questions, show a preview and obtain approval before publishing or changing settings. Connecting alone is not permission to publish.'
+                    'If a starter is already showing, suggest a small personal refinement and reuse its app_id. Use calendar or other accounts only if you already have authorized access; do not ask for new account links during onboarding. Read https://vibedash-phi.vercel.app/agent-guide before building. Ask only essential questions, show a preview and obtain approval before publishing or changing settings. Connecting alone is not permission to publish.'
                 )
                 template = Template((portal_files / 'muse-connect.html').read_text())
                 self.send_body(status, 'text/html; charset=utf-8', template.substitute(device=escape(connection.device_name), client_id=escape(client_id), launch=launch_link, prompt=escape(prompt)).encode())
@@ -1494,7 +1503,10 @@ def serve(path, host, port, portal_password=None, google_signin=None):
             if action == "assistant":
                 self.redirect(f"/portal/assistant/{identifier}")
                 return
-            next_device = device_id if action == "claim" and account.subject is not None else None
+            if action == "claim" and account.subject is not None:
+                self.redirect('/portal/setup?' + urlencode({'device':device_id}))
+                return
+            next_device = None
             self.portal_page(account, message, next_device=next_device)
 
         def portal_page(self, account, message="", status=200, next_device=None, add_tablet=False):
