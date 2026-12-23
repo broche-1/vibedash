@@ -17,6 +17,14 @@ class DotsOnboardingTest(unittest.TestCase):
         path = re.search(rb'Location: ([^\r\n]+)', headers).group(1).decode()
         return self.http('GET', path, cookie=self.cookie)
 
+    def test_published_listing_is_the_default(self):
+        with patch.dict(os.environ):
+            os.environ.pop('WONDERFRAMED_CHATGPT_PLUGIN_URL', None)
+            status, _, body = self.setup_page()
+        self.assertEqual(status, 200)
+        self.assertIn(b'https://chatgpt.com/plugins/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6', body)
+        self.assertNotIn(b'not publicly available yet', body)
+
     def test_unpublished_plugin_does_not_send_custom_connector_or_legacy_code(self):
         with patch.dict(os.environ, {'WONDERFRAMED_CHATGPT_PLUGIN_URL': ''}):
             status, _, body = self.setup_page()

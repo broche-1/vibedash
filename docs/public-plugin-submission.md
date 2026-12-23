@@ -1,28 +1,18 @@
 # Wonderframed public ChatGPT plugin submission
 
-## Current status — December 11, 2026
+## Current status — December 23, 2026
 
-Publisher Brendan Roche is verified. Public plugin draft `plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6`, version 0.2.1, is uploaded in the Personal organization / Default project: https://platform.openai.com/plugins/manage/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6 . It is not submitted, approved, or published.
+Wonderframed version **0.2.1 is approved, published and listed publicly**. [Open the published listing](https://chatgpt.com/plugins/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6). Publication and fresh-account installation were verified on December 23.
 
-- Owner-approved support, privacy and terms pages are live on Vercel, and the uploaded metadata has no findings.
-- The registry domain is verified. The dedicated synthetic reviewer account is enabled; its credentials and sign-in instructions were saved only in Platform's secure review form, with the owner's explicit approval.
-- Platform's OAuth scanner authorized only the synthetic reviewer tablet, discovered all 11 MCP tools, and completed with no findings.
-- Production includes the browser reviewer-login fix (PR 11, `4777697`) and the exact-client Platform redirect-chain fix (PR 13, `1805054`). Existing Muse and private pilot client validation is preserved.
-- Live service checks passed for reviewer login, S256 PKCE, refusal to authorize an unrelated household tablet, capability/library/source reads, preview upload without changing assignment, required assignment approval, and pending sample assignment without invented hardware confirmation.
-- The browser counter was clicked from 0 to 3. This is browser interaction verification, not Android rendering/touch/save qualification.
-- The package supplies five positive and three negative agent prompt cases. Natural-language agent behavior has not been executed against the public draft; do not attest otherwise.
+The tested flow covers a newly created ChatGPT Free account, OAuth authorization, status/capability/library/source reads, private managed-app preview upload, owner-approved assignment and remote opening. The owner completed a physical-tablet touch task and confirmed saves after Home/reopen. A second account connection was added while the original remained authorized. See the [verification report](connector-verification-2026-12-23.md) for evidence and limits.
 
-The 90-second, silent, 1280×720 API walkthrough is at `public/review/wonderframed-review-walkthrough.mp4`, with an accessible wrapper and transcript under `/review/`. It was generated from a fresh live verification run and visually inspected. It explicitly identifies the synthetic data, absence of physical hardware, and API-only scope. It is not a ChatGPT conversation or screen recording. No password, access token, authorization code or household content appears in it.
+The public listing is the portal handoff default. Operators may override `WONDERFRAMED_CHATGPT_PLUGIN_URL` with another valid public listing or explicitly set it empty to disable that handoff. Do not use the historical private developer plugin as a customer install link.
 
-## Finish the submission
+Google account selection is live following [PR #28](https://github.com/broche-1/vibedash/pull/28). Offline reopening, reboot recovery, expiry/reconnection and extended operation remain outside the completed test. Dots-specific usage was not separately exercised.
 
-1. Deploy the walkthrough assets, then confirm the HTTPS video and transcript are accessible without login. The video URL is recorded in the local manifest's `review.demo_recording_url` and can be saved directly in Platform's supporting-content form for uploaded version 0.2.1.
-2. Confirm the secure reviewer credentials remain present and the MCP scan remains configured, with no blocking findings. Review the current test-case expectations and disclose the fixture/verification limitations above.
-3. Inspect the actual submission attestations and obtain owner approval before accepting legal commitments or submitting them. Do not claim natural-language test cases or physical tablet checks that have not been run.
-4. Submit for OpenAI review only when requirements are satisfied; address feedback, then publish after approval.
-5. Verify installation from an unrelated ChatGPT account. Only then set `WONDERFRAMED_CHATGPT_PLUGIN_URL` to the published listing and deploy the customer handoff. Keep the public link unset while this remains a draft.
+## Historical reviewer walkthrough
 
-The local package checker reports no missing package fields once the walkthrough URL is set. It does not certify external review requirements, attestations, approval, publication, or installation by another household.
+The silent API walkthrough under `public/review/` demonstrates the synthetic review fixture; it is not a physical tablet or ChatGPT conversation recording. The December 23 verification above supersedes the earlier API-only status without changing that video's scope. Review credentials stay in the secure review form and must never be included in public artifacts.
 
 ## Customer journey after publication
 

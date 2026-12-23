@@ -2,7 +2,7 @@
 
 Wonderframed turns an Android tablet into a shared household display. Ask your assistant to build a family schedule, turn a favorite photo into a living portrait, or make a game for the kids. Review the result on your phone, then put it on the frame. Anyone at home can switch screens with a tap.
 
-[Try the family board](https://vibedash-phi.vercel.app/demos/family-dashboard.html) · [Play Dinosaur Breakfast](https://vibedash-phi.vercel.app/demos/family-arcade.html) · [See a living portrait](https://vibedash-phi.vercel.app/demos/living-portrait.html)
+[Connect with ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6) · [Try the family board](https://vibedash-phi.vercel.app/demos/family-dashboard.html) · [Play Dinosaur Breakfast](https://vibedash-phi.vercel.app/demos/family-arcade.html) · [See a living portrait](https://vibedash-phi.vercel.app/demos/living-portrait.html)
 
 ## Set up a tablet
 
@@ -83,7 +83,7 @@ A **new release** changes the app or its content. **Auto-refresh** periodically 
 
 Read the [agent guide](public/agent-guide.md) or its [hosted copy](https://vibedash-phi.vercel.app/agent-guide) before building. Use the registry origin and tablet-scoped credential from the connection. Keep credentials out of prompts, app code and logs.
 
-**Connection guides** · [Assistant authentication](public/assistant-auth.md) · [ChatGPT private plugin](public/chatgpt-connection.md) · [Claude and Duet](public/claude-connection.md) · [Public plugin review status](docs/public-plugin-submission.md)
+**Connection guides** · [Assistant authentication](public/assistant-auth.md) · [ChatGPT and Dots](public/chatgpt-connection.md) · [Claude and Duet](public/claude-connection.md) · [Public plugin review status](docs/public-plugin-submission.md)
 
 ### Choose a delivery method
 
