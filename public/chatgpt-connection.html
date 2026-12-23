@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Connect ChatGPT · Wonderframed</title>
+  <meta name="description" content="Connect ChatGPT to your Wonderframed tablet. Preview a family board, checklist or game, approve it, then put it on your screen.">
+  <link rel="icon" type="image/png" href="/icons/android-32.png">
+  <style>
+    :root { color-scheme: light; font: 17px/1.65 system-ui,sans-serif; color: #263a30; background: #f5f6ef; }
+    * { box-sizing: border-box; }
+    body { margin: 0; }
+    main { max-width: 48rem; margin: auto; padding: clamp(1.25rem,5vw,3rem); }
+    a { color: #21543f; text-underline-offset: .18em; }
+    .brand { font-weight: 750; text-decoration: none; }
+    h1 { font: 400 clamp(2.5rem,7vw,4rem)/1.1 Georgia,serif; letter-spacing: -.04em; margin: 2rem 0 1rem; }
+    h2 { font: 400 1.7rem/1.2 Georgia,serif; margin-top: 2.4rem; }
+    li { margin: .8rem 0; padding-left: .2rem; }
+    .button { display: inline-block; background: #533d61; color: white; border-radius: 2rem; padding: .75rem 1.3rem; text-decoration: none; font-weight: 650; min-height: 48px; }
+    .note { font-size: .9rem; }
+    blockquote { margin: 1rem 0; padding: 1rem 1.25rem; border-left: 3px solid #a6b69b; background: #e9ede3; }
+    details { border-top: 1px solid #cbd4c6; padding: 1rem 0; }
+    summary { cursor: pointer; font-weight: 650; }
+    footer { border-top: 1px solid #cbd4c6; margin-top: 3rem; padding-top: 1rem; }
+    :focus-visible { outline: 3px solid #533d61; outline-offset: 4px; }
+  </style>
+</head>
+<body><main>
+  <a class="brand" href="/">wonderframed.</a>
+  <h1>Your ideas.<br>Your tablet. ChatGPT.</h1>
+  <p>Make a family board, a checklist, or a game for your home. Work with ChatGPT on a private preview, then approve the version you want on your tablet.</p>
+  <p><a class="button" href="https://chatgpt.com/plugins/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6">Connect Wonderframed in ChatGPT</a></p>
+  <p class="note">Start with an Android 11 or newer tablet and Wi-Fi. Already paired? Keep your installation and saved apps.</p>
+  <h2>Connect in a few steps</h2>
+  <ol>
+    <li><strong>Set up your tablet.</strong> <a href="https://github.com/broche-1/vibedash#install-with-an-agent">Ask your assistant to install Wonderframed</a>, then pair it with your household account.</li>
+    <li><strong>Connect in ChatGPT.</strong> Open the published listing above in the ChatGPT account you want to use and choose <strong>Connect</strong>. For Dots, use the account that owns your Dot.</li>
+    <li><strong>Choose your tablet.</strong> Sign into Wonderframed with the account that manages it. Review and approve full management access to the selected tablet. Connecting does not publish a screen.</li>
+    <li><strong>Check the connection.</strong> Ask ChatGPT: “Use Wonderframed to check my tablet’s name, online status, and current display. Don’t change anything.”</li>
+  </ol>
+  <h2>Make your first screen</h2>
+  <blockquote>Make a morning checklist for the kitchen tablet with big touch controls and saved progress. Let me preview it first.</blockquote>
+  <p>Review the private preview and approve the tablet and screen before publishing. Once it opens, check off an item, return to Wonderframed Home and reopen it to check that your progress saves.</p>
+  <h2>A few useful details</h2>
+  <details><summary>What access am I granting?</summary><p>Full management access to one selected tablet, including reading private content and publishing or changing screens. Each connection is scoped to that tablet. Credentials stay in the managed sign-in flow, never in chat.</p><p>Access currently expires after 30 days and requires reconnecting. Background renewal is not supported.</p></details>
+  <details><summary>Can I connect another account or tablet?</summary><p>Yes. In ChatGPT, open <strong>Settings → Plugins → Wonderframed → Connect another account</strong>. Sign into the Wonderframed account that manages the other tablet, approve access and give the connection a clear nickname. Tell ChatGPT which connection to use. Your original connection can stay connected.</p><p>To change your Wonderframed portal login, use <strong>Menu → Sign out</strong>, then <strong>Continue with Google → Use another account</strong>, or sign in with your other username and password. Portal sign-out does not switch existing ChatGPT connections. Keep your tablet paired.</p></details>
+  <details><summary>What if Connect says it couldn’t load plugin details?</summary><p>Open the published listing in a new browser tab. Or search for Wonderframed in <a href="https://chatgpt.com/plugins">ChatGPT Plugins</a> and choose Connect on the search result. Both routes worked during testing after an original tab failed.</p></details>
+  <details><summary>What has been tested?</summary><p>A newly created ChatGPT Free account completed installation, authorization, preview and approved deployment. The owner confirmed a physical-tablet touch task and saved progress after Home/reopen. Dots-specific use, offline/reboot recovery and expired-connection recovery were not separately tested. Plan and regional availability may differ.</p><p>Self-contained managed apps have local saves and can reopen offline after a verified download. Apps using live services have different connectivity and storage limits; ask your assistant to check capabilities for your idea.</p></details>
+  <footer><a href="/chatgpt-connection.md">Detailed guide for your assistant</a> · <a href="/support.html">Support</a> · <a href="/privacy.html">Privacy</a> · <a href="/terms.html">Terms</a></footer>
+</main></body>
+</html>
