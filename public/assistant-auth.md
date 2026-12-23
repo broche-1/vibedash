@@ -10,7 +10,7 @@ Connection is separate from dashboard creation, publishing, and optional tile PI
 
 ## ChatGPT Dots
 
-ChatGPT and Dots use the [Wonderframed MCP plugin connection](https://vibedash-phi.vercel.app/chatgpt-connection.md), rather than a raw REST credential in a conversation. The supported OpenAI CIMD client is verified from its public metadata; customers do not manually register a client. Existing registered-client flows, including Muse, remain available.
+[Install the published Wonderframed plugin](https://chatgpt.com/plugins/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6), then follow the [ChatGPT connection guide](https://vibedash-phi.vercel.app/chatgpt-connection.md). Keep credentials in the managed connection flow. The supported OpenAI CIMD client is verified from its public metadata; customers do not manually register a client. Existing registered-client flows, including Muse, remain available.
 
 ## Claude and Duet: direct custom connector
 

@@ -1,47 +1,43 @@
-# Connect Wonderframed to ChatGPT Dots
+# Connect Wonderframed to ChatGPT and Dots
 
-A Wonderframed MCP connection lets ChatGPT use tools for one tablet selected by its owner. Dots can use supported plugins installed and connected in the same ChatGPT account. You do not need to ask your Dot to create a credential or discover a callback URL.
+[Connect Wonderframed in ChatGPT](https://chatgpt.com/plugins/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6)
 
-## Customer availability
+Ask ChatGPT to make a checklist, a family board, or a game for your household tablet. Review a private preview, approve it, then open it on the tablet. The published Wonderframed plugin works with ChatGPT; Dots can use supported plugins connected in the same ChatGPT account.
 
-Wonderframed is not yet published in the general ChatGPT plugin directory. The private pilot connection is not a customer install link. Once the public plugin is approved and published, choose ChatGPT Dots during Wonderframed setup and follow the install link. Install/connect it in the ChatGPT account that owns your Dot, sign into Wonderframed with the tablet owner's Google account, choose the tablet, and approve access. No custom-server configuration, client ID, callback, or raw token is part of that customer flow.
+## Connect your tablet
 
-Until publication, Wonderframed must not direct new households through the developer setup below as if it were finished onboarding.
+1. Install Wonderframed on an Android 11 or newer tablet and pair it with your household account. Follow [Install with an agent](https://github.com/broche-1/vibedash#install-with-an-agent). Already paired? Keep the existing installation and saved apps.
+2. Open the [published Wonderframed listing](https://chatgpt.com/plugins/plugin_asdk_app_6b1b504ac2588191999bc2a136a74fc6) in the ChatGPT account you want to use. Choose **Connect**.
+3. Sign into Wonderframed with the account that manages your tablet. Google sign-in now offers **Choose an account** and **Use another account**; username/password sign-in is also available.
+4. Select the intended tablet and review **full tablet management access** before approving. Each connection manages one selected tablet. Connecting does not publish a screen or change its pairing.
+5. Ask: “Use Wonderframed to check my tablet’s name, online status, and current display. Don’t change anything.” Confirm the tablet before asking for content.
 
-## Developer-only pilot connection
+The public flow was tested with a newly created ChatGPT Free account, including authorization, preview upload, approved assignment, and an owner-completed touch and save/reopen test. This does not establish availability of Dots on every ChatGPT plan or region, or certify every generated app. See the [verification report](https://github.com/broche-1/vibedash/blob/main/docs/connector-verification-2026-12-23.md).
 
-After the MCP implementation is deployed, create a private test plugin in ChatGPT's Plugins screen using **Add custom MCP server**:
+## Make your first screen
 
-- Name: **Wonderframed**
-- MCP server URL: `https://vibedash-registry.onrender.com/mcp`
-- Authentication: **OAuth**
-- Client registration: **Client ID Metadata Document (CIMD)** when the form exposes that choice; discovery advertises this mode.
-- Scope: `tablet:manage`
+Try: “Make a morning checklist for the kitchen tablet with big touch controls and saved progress. Let me preview it first.”
 
-No client secret, user-specific client ID, API key, or manual registration is needed for the supported ChatGPT CIMD flow. Do not select the legacy setup-link/code flow. If the form does not offer or discover CIMD, stop and report the exact options rather than guessing client settings. A callback-specific OpenAI client identity is not supported by this version.
+Open the private preview and approve the named tablet and screen before assignment. Then complete a real task on the tablet. For saved progress, check an item, return to Wonderframed Home and reopen the same app. A successful deployment alone does not establish touch or save behavior. Managed offline apps can reopen after a verified download; apps using live services have different connectivity and storage limits. Your assistant should discover current capabilities before building.
 
-Install/connect the private plugin, sign into Wonderframed with the tablet owner's Google account, choose the intended tablet, and explicitly approve access. Then ask ChatGPT or your Dot: “Use Wonderframed to check the connected tablet's name, ID, online status, and current display. Don't change anything.” Confirm the returned tablet is correct before publishing.
+## Use another account or tablet
 
-The connection grants full management access to the selected tablet, not just read access. It expires after 30 days, with no refresh-token grant in this version. Reconnect when it expires. Revoking all agent tokens in the owner portal also revokes this connection, while preserving pairing and saved content. A separate Muse connection remains valid unless you revoke all tablet tokens.
+In ChatGPT, open **Settings → Plugins → Wonderframed → Connect another account**. Sign into the Wonderframed account that manages the other tablet, select it, and approve its full management access. Give the connection a clear nickname, such as **Kitchen tablet**. Tell ChatGPT which connection to use for each request. The existing connection can stay connected.
 
-## Updating a private connection
+To switch the portal login, use **Menu → Sign out**, then **Continue with Google → Use another account**, or sign in with your other username and password. Signing out of the portal does not switch an existing ChatGPT connection. Do not unpair a tablet to change accounts.
 
-After adding server tools, open ChatGPT → Plugins → Manage → Wonderframed → **Refresh tools**. Confirm the assistant can see `rename_tablet` and `switch_tile` before promising either action. See the agent guide for shared names and display verification.
+## If Connect fails
 
-## Tools in the first version
+If ChatGPT says “Couldn’t load plugin details. Reopen the plugin and try again,” open the published listing in a **new browser tab**. Alternatively, search **Wonderframed** in [Plugins](https://chatgpt.com/plugins) and choose **Connect** on the search result. Both paths reached authorization during testing after the original tab failed. The underlying ChatGPT error was not established; report continued failures rather than repeatedly approving new connections.
 
-Read tablet status, runtime capabilities, launcher configuration, app library, app source, and deployment history. Upload a managed HTML app candidate for private preview without changing the screen. After owner approval, assign a managed app, publish a static dashboard, or assign a standalone hosted app. App assignment still requires the reviewed current deployment ID; stale assignments are rejected. Raw tokens never enter tool arguments or results.
+If the tablet is offline, open Wonderframed on it and check Wi-Fi. An old displayed report is the last known screen, not proof of what is showing now.
 
-Tool descriptions and schema approval fields help the assistant follow the workflow; they are not proof that a human approved a particular action. Review ChatGPT plugin action permissions. The OAuth scope is full tablet management even though this first MCP tool set does not expose household invitations, unpairing, deletion, or PIN updates. Use existing authorized agent/portal interfaces for those operations.
+## Permissions and reconnection
 
-Keep each app's `app_id` stable across updates so tablet saves remain associated with it. Follow the [agent guide](https://vibedash-phi.vercel.app/agent-guide) for compatibility, resource use, preview approval, and actual tablet task verification. An active deployment alone does not prove that a game or dashboard works correctly.
+The connection grants full management access to the selected tablet, not just read access. Access expires after 30 days and currently requires reconnecting; background token renewal is not supported. Credentials stay in ChatGPT’s managed connection flow, never in chat, app HTML, or copied setup prompts.
 
-## Operator details
+Disconnect an individual linked account in ChatGPT’s Wonderframed settings when you no longer need it. **Access & removal → Advanced agent credentials → Revoke all agent tokens** in the Wonderframed portal revokes all assistant access for that tablet while preserving pairing and content. Review which connections you want to keep before using that broader control.
 
-The MCP endpoint implements stateless Streamable HTTP with JSON responses and no SSE channel or session IDs. Protected-resource metadata is at `/.well-known/oauth-protected-resource/mcp`. Discovery points to the existing registry authorization server.
+## For developers
 
-OpenAI's client identity is `https://chatgpt.com/oauth/client.json` with exact callback `https://chatgpt.com/connector_platform_oauth_redirect`. The registry verifies this pinned, public metadata document over HTTPS without redirects, limits the response to 16 KiB, and caches it for five minutes. Other arbitrary metadata URLs are rejected; there is no open dynamic registration or user-controlled outbound fetch. S256 PKCE, issuer identification, owner approval, and exact callback checks remain required. MCP tokens are bound to the exact registry `/mcp` resource; existing Muse and legacy tokens cannot be used at the MCP endpoint.
-
-`plugins/wonderframed` contains a portable plugin package for testing and future submission. It has no secrets or lifecycle hooks. Creating a private connection is not a public directory publication. Public distribution and a real ChatGPT/Dots authorization/tool-call test must be verified separately; unit tests alone do not establish live compatibility.
-
-References: [OpenAI authentication](https://developers.openai.com/plugins/build/auth), [plugin packaging](https://developers.openai.com/plugins/build/plugins), [Dots plugin permissions](https://help.openai.com/en/articles/20001529-dots-privacy-security-and-safety-faqs).
+Customers use the public listing. A custom MCP server is only for development and compatibility testing: `https://vibedash-registry.onrender.com/mcp`, OAuth with CIMD, scope `tablet:manage`. No raw token or manual callback configuration belongs in customer setup. See [assistant authentication](https://vibedash-phi.vercel.app/assistant-auth.md) and the [agent guide](https://vibedash-phi.vercel.app/agent-guide) for current capabilities, preview approval, resource use and target-device verification.
