@@ -527,6 +527,7 @@ class RegistryPairingTest(unittest.TestCase):
             status, headers, _ = self.http("POST", "/portal/login", form={"code": pairing_code})
             self.assertEqual(status, 303)
             self.assertIn(b"code_challenge_method=S256", headers)
+            self.assertIn(b"prompt=select_account", headers)
             state = re.search(rb"Set-Cookie: (__Host-vibedash-signin=([A-Za-z0-9_-]+));", headers)
             cookie, value = state.group(1).decode(), state.group(2).decode()
             callback = "/portal/callback?" + urlencode({"state": value, "code": "google-code"})
