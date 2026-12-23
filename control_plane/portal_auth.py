@@ -73,6 +73,7 @@ class GoogleSignIn:
             "redirect_uri": self.callback,
             "response_type": "code",
             "scope": "openid",
+            "prompt": "select_account",
             "state": state,
             "code_challenge": challenge.rstrip(b"=").decode("ascii"),
             "code_challenge_method": "S256",
